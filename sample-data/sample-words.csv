@@ -1,0 +1,4 @@
+word,ipa,pos,meaning,word_family,collocations,example_en,example_zh,category,difficulty
+oscilloscope,/əˈsɪləskoʊp/,n.,示波器,,digital oscilloscope：數位示波器,Connect the probe to the oscilloscope to inspect clock jitter.,將探棒連接至示波器以檢查時脈抖動。,科技與工程,740
+deliverable,/dɪˈlɪvərəbl/,n.,專案交付項目、階段成果,deliver (v.) 交付,key deliverables：核心交付成果,All Phase 1 deliverables must be verified before deployment.,所有第一階段交付成果必須在部署前完成驗證。,商務與辦公室,730
+lead time,/ˈliːd taɪm/,phr.,交期、前置作業時間,,long lead time：交期長; reduce lead time：縮短前置時間,The supplier shortened component lead time from twelve weeks to six.,供應商將零件交期從十二週縮短至六週。,採購與物流,700

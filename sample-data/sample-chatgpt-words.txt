@@ -1,0 +1,21 @@
+1. impedance /ɪmˈpiːdns/ (n.) 阻抗
+word_family: impede (v.) 阻礙
+collocations: impedance matching：阻抗匹配; controlled impedance：受控阻抗
+example_en: High-speed PCB traces require strict impedance control to prevent signal reflection.
+example_zh: 高速電路板走線需要嚴格的阻抗控制以防止訊號反射。
+category: 科技與工程
+difficulty: 800
+
+2. schematic /skɪˈmætɪk/ (n.) 電路原理圖
+collocations: schematic review：電路圖審查; schematic capture：原理圖繪製
+example_en: Hardware engineers held a schematic review meeting prior to starting PCB layout.
+example_zh: 硬體工程師在開始 PCB 佈局前召開了電路圖審查會議。
+category: 科技與工程
+difficulty: 760
+
+3. addendum /əˈdendəm/ (n.) 合約附錄、補充條款
+collocations: contract addendum：合約補充條款
+example_en: Both parties signed an addendum clarifying the delivery penalty schedule.
+example_zh: 雙方簽署了一份補充附錄以釐清延遲交貨罰則時程。
+category: 合約及行政管理
+difficulty: 830
