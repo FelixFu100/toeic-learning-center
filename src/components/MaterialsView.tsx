@@ -24,7 +24,7 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   compressImageToDataUrl,
-  extractMaterialFromScreenshots,
+  extractLessonsFromScreenshots,
 } from '../services/materialOcrService';
 import { enrichEnglishWord } from '../services/wordEnrichService';
 import { speechService } from '../services/speechService';
@@ -49,7 +49,7 @@ export const MaterialsView: React.FC = () => {
     deleteStudyMaterial,
     addWordToMemoryQueue,
     startStudySession,
-    setActiveView,
+    updateSettings,
     showToast,
   } = useApp();
 
@@ -58,6 +58,11 @@ export const MaterialsView: React.FC = () => {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  // Hands-free automatic upload & extraction state
+  const [autoProcessingStep, setAutoProcessingStep] = useState<string | null>(null);
+  const [autoError, setAutoError] = useState<string | null>(null);
+  const [inlineKeyInput, setInlineKeyInput] = useState('');
 
   // Editor form state
   const [title, setTitle] = useState('');
@@ -136,6 +141,121 @@ export const MaterialsView: React.FC = () => {
     setEditorOpen(true);
   };
 
+  /**
+   * Fully automatic pipeline: compress screenshots -> AI multi-unit OCR & structuring ->
+   * auto-save all lessons -> auto-import extracted vocabulary -> auto-sync to Google Drive.
+   * Zero manual clicks required once Gemini API Key is saved.
+   */
+  const runAutoParseAndSave = async (
+    uploadedImages: MaterialImageAttachment[],
+    replaceExistingMaterialId?: string,
+  ) => {
+    const apiKey = settings.geminiApiKey?.trim() ?? '';
+    setAutoError(null);
+
+    if (!apiKey) {
+      // Save raw screenshots immediately so files are never lost, then prompt once for key
+      const fallbackSaved = await saveStudyMaterial({
+        id: replaceExistingMaterialId,
+        title: `待解析教材 · ${getTaipeiDateString()} (${uploadedImages.length} 張截圖)`,
+        source: '空中英語教室',
+        lessonDate: getTaipeiDateString(),
+        topicTag: '待自動解析',
+        images: uploadedImages,
+        notes: '已保存截圖並同步至 Google 雲端硬碟；貼上免費 Gemini API Key 後可一鍵自動解析內文與單字。',
+      });
+      setSelectedId(fallbackSaved.id);
+      setAutoError(
+        '已保存截圖！請先在上方填入一次免費 Gemini API Key，之後上傳截圖就會 100% 自動解析內文、單字與重點應用。',
+      );
+      return;
+    }
+
+    try {
+      setAutoProcessingStep(
+        `步驟 2/3：AI 正在自動閱讀 ${uploadedImages.length} 張截圖，進行分課、擷取完整文章、翻譯、單字與 TOEIC 應用…`,
+      );
+      const lessons = await extractLessonsFromScreenshots(uploadedImages, apiKey, '空中英語教室');
+
+      setAutoProcessingStep(
+        `步驟 3/3：已辨識 ${lessons.length} 個單元！正在自動儲存教材、匯入重點單字至記憶庫並同步至 Google 雲端硬碟…`,
+      );
+
+      let firstSavedId: string | null = null;
+      let totalVocabAdded = 0;
+      const seenNorm = new Set(existingWordSet);
+
+      for (let i = 0; i < lessons.length; i++) {
+        const lesson = lessons[i];
+        const lessonImages = lesson.imageIndices
+          .map((idx) => uploadedImages[idx])
+          .filter(Boolean);
+
+        const saved = await saveStudyMaterial({
+          id: i === 0 ? replaceExistingMaterialId : undefined,
+          title: lesson.title,
+          source: lesson.source,
+          lessonDate: lesson.lessonDate,
+          topicTag: lesson.topicTag,
+          images: lessonImages.length > 0 ? lessonImages : uploadedImages,
+          articleEn: lesson.articleEn,
+          articleZh: lesson.articleZh,
+          keyVocabulary: lesson.keyVocabulary,
+          keyPatterns: lesson.keyPatterns,
+          applications: lesson.applications,
+          notes: `AI 於 ${getTaipeiDateString()} 自動解析整理，已同步加入單字記憶庫。`,
+        });
+        if (!firstSavedId) firstSavedId = saved.id;
+
+        // Auto-add every extracted key vocabulary word into user's memory queue
+        for (const v of lesson.keyVocabulary) {
+          const norm = normalizeWord(v.word);
+          if (!norm || seenNorm.has(norm)) continue;
+          seenNorm.add(norm);
+          await addWordToMemoryQueue({
+            word: v.word,
+            ipa: v.ipa,
+            pos: v.pos || 'n.',
+            meaningZh: v.meaningZh,
+            exampleEn: v.exampleEn,
+            exampleZh: v.exampleZh,
+            category: '商務與辦公室',
+            tier: v.word.includes(' ') ? 'collocation' : 'business_mid',
+            difficultyLevel: 720,
+            usageNote: `出自教材：${lesson.title}`,
+          });
+          totalVocabAdded += 1;
+        }
+      }
+
+      if (firstSavedId) setSelectedId(firstSavedId);
+      showToast(
+        `全自動解析完成！已整理 ${lessons.length} 個單元，自動匯入 ${totalVocabAdded} 個新單字並同步至雲端硬碟。`,
+      );
+    } catch (err) {
+      setAutoError(err instanceof Error ? err.message : '自動解析截圖失敗');
+    } finally {
+      setAutoProcessingStep(null);
+    }
+  };
+
+  // Fixed dropzone upload -> triggers 100% hands-free auto-parse immediately!
+  const handleDirectDropzoneUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    e.target.value = '';
+    setAutoError(null);
+    setAutoProcessingStep(`步驟 1/3：正在壓縮與讀取 ${files.length} 張截圖…`);
+    try {
+      const compressed = await Promise.all(files.map((f) => compressImageToDataUrl(f)));
+      await runAutoParseAndSave(compressed);
+    } catch (err) {
+      setAutoProcessingStep(null);
+      setAutoError(err instanceof Error ? err.message : '截圖讀取失敗');
+    }
+  };
+
+  // Inside manual editor modal: append screenshots to current draft
   const handleUploadScreenshots = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
@@ -146,11 +266,7 @@ export const MaterialsView: React.FC = () => {
       if (!title.trim()) {
         setTitle(`${source} · ${lessonDate}`);
       }
-      if (!editorOpen) {
-        setEditingId(null);
-        setEditorOpen(true);
-      }
-      showToast(`已上傳 ${compressed.length} 張教材截圖（已自動最佳化壓縮）。`);
+      showToast(`已附加 ${compressed.length} 張截圖。`);
     } catch (err) {
       setOcrError(err instanceof Error ? err.message : '截圖處理失敗');
     } finally {
@@ -161,27 +277,39 @@ export const MaterialsView: React.FC = () => {
   const handleRunOcr = async () => {
     setOcrError(null);
     if (!settings.geminiApiKey?.trim()) {
-      setOcrError(
-        '尚未填入免費 Gemini API Key。請先點「前往設定」填入 Google AI Studio 免費 Key，即可一鍵從截圖自動辨識項目名稱、英文內文、中文翻譯、重點單字與應用！',
-      );
+      setOcrError('請先填入免費 Gemini API Key 即可啟用 AI 截圖自動解析。');
       return;
     }
     setOcrLoading(true);
     try {
-      const extracted = await extractMaterialFromScreenshots(images, settings.geminiApiKey, source);
-      if (extracted.title) setTitle(extracted.title);
-      if (extracted.topicTag) setTopicTag(extracted.topicTag);
-      if (extracted.articleEn) setArticleEn(extracted.articleEn);
-      if (extracted.articleZh) setArticleZh(extracted.articleZh);
-      if (extracted.keyVocabulary.length > 0) setKeyVocabulary(extracted.keyVocabulary);
-      if (extracted.keyPatterns.length > 0) setKeyPatterns(extracted.keyPatterns);
-      if (extracted.applications.length > 0) setApplicationsText(extracted.applications.join('\n'));
+      const lessons = await extractLessonsFromScreenshots(images, settings.geminiApiKey, source);
+      const extracted = lessons[0];
+      if (extracted) {
+        if (extracted.title) setTitle(extracted.title);
+        if (extracted.topicTag) setTopicTag(extracted.topicTag);
+        if (extracted.lessonDate) setLessonDate(extracted.lessonDate);
+        if (extracted.articleEn) setArticleEn(extracted.articleEn);
+        if (extracted.articleZh) setArticleZh(extracted.articleZh);
+        if (extracted.keyVocabulary.length > 0) setKeyVocabulary(extracted.keyVocabulary);
+        if (extracted.keyPatterns.length > 0) setKeyPatterns(extracted.keyPatterns);
+        if (extracted.applications.length > 0) setApplicationsText(extracted.applications.join('\n'));
+      }
       showToast('AI 截圖解析完成！已自動填入項目名稱、內文、單字、句型與應用。');
     } catch (err) {
       setOcrError(err instanceof Error ? err.message : 'AI 解析截圖失敗');
     } finally {
       setOcrLoading(false);
     }
+  };
+
+  const handleSaveInlineKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = inlineKeyInput.trim();
+    if (!trimmed) return;
+    await updateSettings({ geminiApiKey: trimmed });
+    setInlineKeyInput('');
+    setAutoError(null);
+    showToast('已儲存 Gemini API Key（將自動同步至您的平板與 iPhone），現在上傳截圖即全自動解析！');
   };
 
   const handleQuickAddVocabToLesson = async () => {
@@ -345,34 +473,94 @@ export const MaterialsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Fixed Always-Visible Screenshot Upload Dropzone */}
-      <label className="block surface-card rounded-2xl p-5 border-dashed border-2 border-[var(--border-strong)] hover:border-emerald-500/60 transition-colors cursor-pointer">
+      {/* One-time Inline Gemini API Key Setup Banner (only shown if not yet set) */}
+      {!settings.geminiApiKey?.trim() && (
+        <form
+          onSubmit={handleSaveInlineKey}
+          className="surface-card rounded-2xl p-4 border-amber-500/40 space-y-2.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs font-semibold text-primary-theme flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              一次性設定：貼上免費 Gemini API Key，之後上傳截圖即 100% 自動分課、擷取文章與匯入單字
+            </div>
+            <a
+              href="https://aistudio.google.com/apikey"
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-emerald-500 hover:underline inline-flex items-center gap-1"
+            >
+              免費取得 Gemini API Key
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              value={inlineKeyInput}
+              onChange={(e) => setInlineKeyInput(e.target.value)}
+              placeholder="貼上 Gemini API Key（AIza...），設定一次自動同步至三台裝置"
+              className="flex-1 rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
+            />
+            <button
+              type="submit"
+              disabled={!inlineKeyInput.trim()}
+              className="btn-primary-accent px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            >
+              儲存並啟用全自動解析
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Fixed Always-Visible Screenshot Upload Dropzone (100% Hands-Free Auto-Parse!) */}
+      <label
+        className={`block surface-card rounded-2xl p-5 border-dashed border-2 transition-colors ${
+          autoProcessingStep
+            ? 'border-emerald-500 bg-emerald-500/8 cursor-wait'
+            : 'border-[var(--border-strong)] hover:border-emerald-500/60 cursor-pointer'
+        }`}
+      >
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <div className="w-11 h-11 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
-              <ImagePlus className="w-5 h-5" />
+              {autoProcessingStep ? (
+                <Loader2 className="w-5 h-5 animate-spin" />
+              ) : (
+                <ImagePlus className="w-5 h-5" />
+              )}
             </div>
             <div>
               <div className="text-sm font-semibold text-primary-theme">
-                固定上傳位置：點此直接選取空中英語教室截圖（支援 iPhone / 安卓平板多張上傳）
+                {autoProcessingStep
+                  ? '全自動教材內化處理中…'
+                  : '固定上傳位置：選取空中英語教室截圖，上傳後直接全自動整理（免手動）'}
               </div>
               <div className="text-xs text-secondary-theme mt-0.5">
-                上傳後可一鍵 AI 解析成「項目名稱、內文、單字、句型與應用」，並自動同步至 Google 雲端硬碟。
+                {autoProcessingStep ||
+                  '支援一次多選多課截圖：自動分課、擷取英文原文＋中文翻譯、重點單字（直接加入記憶庫）、句型文法與多益應用。'}
               </div>
             </div>
           </div>
           <span className="btn-primary-accent px-4 py-2 rounded-xl text-xs font-medium shrink-0">
-            選擇截圖上傳
+            {autoProcessingStep ? '解析中…' : '上傳截圖並自動整理'}
           </span>
         </div>
         <input
           type="file"
           accept="image/*"
           multiple
-          onChange={handleUploadScreenshots}
+          disabled={Boolean(autoProcessingStep)}
+          onChange={handleDirectDropzoneUpload}
           className="hidden"
         />
       </label>
+
+      {autoError && (
+        <div className="rounded-xl p-3.5 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500">
+          {autoError}
+        </div>
+      )}
 
       {/* Main Master-Detail Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -452,6 +640,17 @@ export const MaterialsView: React.FC = () => {
                   </h2>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {activeMaterial.images.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={Boolean(autoProcessingStep)}
+                      onClick={() => runAutoParseAndSave(activeMaterial.images, activeMaterial.id)}
+                      className="surface-elevated px-3 py-1.5 rounded-lg text-xs text-emerald-500 inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      AI 自動解析
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => openEditMaterial(activeMaterial)}
@@ -732,20 +931,8 @@ export const MaterialsView: React.FC = () => {
                 )}
 
                 {ocrError && (
-                  <div className="rounded-lg p-2.5 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500 flex flex-wrap items-center justify-between gap-2">
-                    <span>{ocrError}</span>
-                    {!settings.geminiApiKey && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditorOpen(false);
-                          setActiveView('settings');
-                        }}
-                        className="underline font-medium cursor-pointer"
-                      >
-                        前往設定填入免費 Gemini Key
-                      </button>
-                    )}
+                  <div className="rounded-lg p-2.5 bg-amber-500/10 border border-amber-500/30 text-xs text-amber-500">
+                    {ocrError}
                   </div>
                 )}
               </div>

@@ -730,8 +730,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await db.settings.put(updated);
       await enqueueSyncItem({ entityType: 'settings', entityId: userId, operation: 'upsert', payload: updated });
       setSettings(updated);
+      scheduleDriveAutoSync();
     },
-    [settings, userId],
+    [settings, userId, scheduleDriveAutoSync],
   );
 
   const updateProfile = useCallback(
@@ -745,8 +746,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await db.profile.put(updated);
       await enqueueSyncItem({ entityType: 'profile', entityId: userId, operation: 'upsert', payload: updated });
       setProfile(updated);
+      scheduleDriveAutoSync();
     },
-    [profile, userId],
+    [profile, userId, scheduleDriveAutoSync],
   );
 
   const recordPracticeAnswer = useCallback(
