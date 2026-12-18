@@ -138,6 +138,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           {syncStatus.pendingCount > 0 && (
             <div className="text-amber-500">待同步紀錄：{syncStatus.pendingCount} 筆</div>
           )}
+          <div className="flex items-center justify-between pt-1 opacity-75">
+            <span>版本</span>
+            <span className="font-mono">v1.2.0</span>
+          </div>
         </div>
       </aside>
 
