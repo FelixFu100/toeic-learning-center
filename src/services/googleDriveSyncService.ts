@@ -42,7 +42,20 @@ export function loadGoogleDriveConfig(): GoogleDriveSyncConfig {
   try {
     const raw = localStorage.getItem(DRIVE_CONFIG_KEY);
     if (!raw) return fallback;
-    return { ...fallback, ...(JSON.parse(raw) as Partial<GoogleDriveSyncConfig>) };
+    const saved = JSON.parse(raw) as Partial<GoogleDriveSyncConfig>;
+    const mergedUrl = saved.appsScriptUrl?.trim() || defaultScriptUrl;
+    const mergedMode =
+      saved.mode && saved.mode !== 'none'
+        ? saved.mode
+        : mergedUrl
+          ? 'apps_script'
+          : fallback.mode;
+    return {
+      ...fallback,
+      ...saved,
+      appsScriptUrl: mergedUrl,
+      mode: mergedMode,
+    };
   } catch {
     return fallback;
   }

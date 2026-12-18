@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
   Flame,
+  HardDrive,
   Layers,
   RotateCcw,
 } from 'lucide-react';
@@ -12,7 +13,38 @@ import { useApp } from '../context/AppContext';
 import { formatHeaderDateEn, formatHeaderDateZh, getExamCountdownDays } from '../utils/date';
 
 export const DashboardView: React.FC = () => {
-  const { profile, metrics, startStudySession, setActiveView } = useApp();
+  const {
+    profile,
+    metrics,
+    driveConfig,
+    driveSyncing,
+    updateDriveConfig,
+    triggerDriveSync,
+    startStudySession,
+    setActiveView,
+    showToast,
+  } = useApp();
+
+  const [quickPin, setQuickPin] = useState('');
+  const [pinError, setPinError] = useState<string | null>(null);
+
+  const needsDriveUnlock =
+    driveConfig.mode === 'apps_script' && Boolean(driveConfig.appsScriptUrl) && !driveConfig.appsScriptToken;
+
+  const handleQuickUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickPin.trim()) return;
+    setPinError(null);
+    updateDriveConfig({ mode: 'apps_script', appsScriptToken: quickPin.trim(), autoSync: true });
+    const res = await triggerDriveSync(true);
+    if (res.ok) {
+      showToast('Google 雲端硬碟三裝置自動同步已啟用！');
+      setQuickPin('');
+    } else {
+      updateDriveConfig({ appsScriptToken: '' });
+      setPinError(res.message);
+    }
+  };
 
   const countdownDays = getExamCountdownDays(profile.examDate);
   const newProgressPct =
@@ -78,6 +110,45 @@ export const DashboardView: React.FC = () => {
           </span>
         </div>
       </div>
+
+      {/* One-tap Google Drive Cross-Device Sync Activation Banner */}
+      {needsDriveUnlock && (
+        <form
+          onSubmit={handleQuickUnlock}
+          className="surface-card rounded-2xl p-4 sm:p-5 border-emerald-500/40 space-y-3"
+        >
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/12 text-emerald-500 flex items-center justify-center shrink-0">
+              <HardDrive className="w-4 h-4" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-primary-theme">
+                啟用 Google 雲端硬碟跨裝置自動同步
+              </div>
+              <p className="text-xs text-secondary-theme mt-0.5">
+                雲端資料庫（TOEIC Learning Center）已連線就緒。輸入同步密碼並點確認，此裝置即永久啟用自動同步。
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="password"
+              value={quickPin}
+              onChange={(e) => setQuickPin(e.target.value)}
+              placeholder="輸入同步密碼"
+              className="flex-1 rounded-xl surface-elevated px-3.5 py-2.5 text-sm text-primary-theme focus:outline-none focus:border-emerald-500"
+            />
+            <button
+              type="submit"
+              disabled={driveSyncing || !quickPin.trim()}
+              className="btn-primary-accent px-5 py-2.5 rounded-xl text-sm font-medium disabled:opacity-40 cursor-pointer whitespace-nowrap"
+            >
+              {driveSyncing ? '驗證同步中…' : '確認並啟用同步'}
+            </button>
+          </div>
+          {pinError && <p className="text-xs text-rose-500">{pinError}</p>}
+        </form>
+      )}
 
       {/* Main Dashboard Card (matches clean dark minimalist mockup) */}
       <section className="surface-card rounded-2xl p-5 sm:p-7 space-y-6">

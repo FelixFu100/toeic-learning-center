@@ -235,6 +235,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setReady(true);
       }
 
+      // Auto-pull latest progress from Google Drive on startup if configured & unlocked
+      const driveCfg = loadGoogleDriveConfig();
+      if (driveCfg.autoSync && driveCfg.mode === 'apps_script' && driveCfg.appsScriptUrl && driveCfg.appsScriptToken) {
+        const dRes = await syncViaAppsScript(activeUid, driveCfg);
+        if (mounted) {
+          setDriveConfig(loadGoogleDriveConfig());
+          if (dRes.ok) {
+            await loadUserData(activeUid, activeEmail);
+          }
+        }
+      }
+
       if (activeUid !== DEFAULT_LOCAL_USER_ID) {
         const status = await syncWithCloud(activeUid);
         if (mounted) {
@@ -275,10 +287,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [loadUserData]);
 
-  // Automatic sync when returning online
+  // Automatic sync when returning online or returning to app foreground
   useEffect(() => {
+    const runDriveBackgroundSync = async () => {
+      const cfg = loadGoogleDriveConfig();
+      if (!cfg.autoSync || cfg.mode !== 'apps_script' || !cfg.appsScriptUrl || !cfg.appsScriptToken) return;
+      if (!navigator.onLine) return;
+      const dRes = await syncViaAppsScript(userId, cfg);
+      setDriveConfig(loadGoogleDriveConfig());
+      if (dRes.ok) {
+        await loadUserData(userId, authEmail);
+      }
+    };
+
     const handleOnline = async () => {
       setSyncStatus((prev) => ({ ...prev, online: true, error: null }));
+      await runDriveBackgroundSync();
       if (userId !== DEFAULT_LOCAL_USER_ID) {
         setSyncing(true);
         const res = await syncWithCloud(userId);
@@ -288,15 +312,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!res.error) showToast('網路已恢復，學習進度已自動同步。');
       }
     };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runDriveBackgroundSync();
+      }
+    };
     const handleOffline = () => {
       setSyncStatus((prev) => ({ ...prev, online: false }));
       showToast('已切換至離線模式，學習紀錄將保存於本機。');
     };
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [userId, authEmail, loadUserData, showToast]);
 
@@ -309,6 +340,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => computeDashboardMetrics(vocabulary, progressList, todayAssignment, carryoverIds, reviewLogs),
     [vocabulary, progressList, todayAssignment, carryoverIds, reviewLogs],
   );
+
+  const updateDriveConfig = useCallback((patch: Partial<GoogleDriveSyncConfig>) => {
+    setDriveConfig((prev) => {
+      const next = { ...prev, ...patch };
+      saveGoogleDriveConfig(next);
+      return next;
+    });
+  }, []);
+
+  const triggerDriveSync = useCallback(
+    async (interactive: boolean = true): Promise<DriveSyncResult> => {
+      const currentCfg = loadGoogleDriveConfig();
+      if (currentCfg.mode === 'none') {
+        return { ok: false, message: '尚未設定 Google 雲端硬碟同步。' };
+      }
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        return { ok: false, message: '目前為離線狀態，恢復網路後將自動同步至 Google 雲端硬碟。' };
+      }
+      setDriveSyncing(true);
+      try {
+        const res =
+          currentCfg.mode === 'apps_script'
+            ? await syncViaAppsScript(userId, currentCfg)
+            : await syncViaGoogleOAuth(userId, currentCfg, interactive);
+        setDriveConfig(loadGoogleDriveConfig());
+        if (res.ok) {
+          await loadUserData(userId, authEmail);
+        }
+        return res;
+      } finally {
+        setDriveSyncing(false);
+      }
+    },
+    [userId, authEmail, loadUserData],
+  );
+
+  // Debounced auto-sync to Google Drive after reviews when Apps Script autoSync is enabled
+  const scheduleDriveAutoSync = useCallback(() => {
+    const cfg = loadGoogleDriveConfig();
+    if (!cfg.autoSync || cfg.mode !== 'apps_script' || !cfg.appsScriptUrl || !cfg.appsScriptToken) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    window.clearTimeout((window as unknown as { __toeicDriveTimer?: number }).__toeicDriveTimer);
+    (window as unknown as { __toeicDriveTimer?: number }).__toeicDriveTimer = window.setTimeout(() => {
+      void triggerDriveSync(false);
+    }, 2000);
+  }, [triggerDriveSync]);
 
   const startStudySession = useCallback(
     (mode: StudyMode, customCardIds?: string[], customTitle?: string) => {
@@ -468,9 +545,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
       showToast('已撤銷上一次評分。');
     },
-    [userId, authEmail, loadUserData, showToast],
+    [userId, authEmail, loadUserData, showToast, scheduleDriveAutoSync],
   );
 
   const toggleFavorite = useCallback(
@@ -486,8 +564,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await db.progress.put(updated);
       await enqueueSyncItem({ entityType: 'progress', entityId: updated.id, operation: 'upsert', payload: updated });
       await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
     },
-    [userId, authEmail, loadUserData],
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync],
   );
 
   const savePersonalVocabulary = useCallback(
@@ -522,9 +601,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await enqueueSyncItem({ entityType: 'vocabulary', entityId: saved.id, operation: 'upsert', payload: saved });
       }
       await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
       return saved;
     },
-    [userId, authEmail, loadUserData],
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync],
   );
 
   const deletePersonalVocabulary = useCallback(
@@ -600,52 +680,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [userId, authEmail, loadUserData],
   );
-
-  const updateDriveConfig = useCallback((patch: Partial<GoogleDriveSyncConfig>) => {
-    setDriveConfig((prev) => {
-      const next = { ...prev, ...patch };
-      saveGoogleDriveConfig(next);
-      return next;
-    });
-  }, []);
-
-  const triggerDriveSync = useCallback(
-    async (interactive: boolean = true): Promise<DriveSyncResult> => {
-      const currentCfg = loadGoogleDriveConfig();
-      if (currentCfg.mode === 'none') {
-        return { ok: false, message: '尚未設定 Google 雲端硬碟同步。' };
-      }
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        return { ok: false, message: '目前為離線狀態，恢復網路後將自動同步至 Google 雲端硬碟。' };
-      }
-      setDriveSyncing(true);
-      try {
-        const res =
-          currentCfg.mode === 'apps_script'
-            ? await syncViaAppsScript(userId, currentCfg)
-            : await syncViaGoogleOAuth(userId, currentCfg, interactive);
-        setDriveConfig(loadGoogleDriveConfig());
-        if (res.ok) {
-          await loadUserData(userId, authEmail);
-        }
-        return res;
-      } finally {
-        setDriveSyncing(false);
-      }
-    },
-    [userId, authEmail, loadUserData],
-  );
-
-  // Debounced auto-sync to Google Drive after reviews when Apps Script autoSync is enabled
-  const scheduleDriveAutoSync = useCallback(() => {
-    const cfg = loadGoogleDriveConfig();
-    if (!cfg.autoSync || cfg.mode !== 'apps_script' || !cfg.appsScriptUrl) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    window.clearTimeout((window as unknown as { __toeicDriveTimer?: number }).__toeicDriveTimer);
-    (window as unknown as { __toeicDriveTimer?: number }).__toeicDriveTimer = window.setTimeout(() => {
-      void triggerDriveSync(false);
-    }, 2500);
-  }, [triggerDriveSync]);
 
   const triggerSync = useCallback(async () => {
     const cfg = loadGoogleDriveConfig();
