@@ -38,7 +38,7 @@ export type ReviewRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 
 export type StudyMode = 'daily' | 'due' | 'weak' | 'favorite' | 'custom';
 
-export type AppView = 'today' | 'flashcards' | 'vocabulary' | 'materials' | 'practice' | 'analytics' | 'settings';
+export type AppView = 'today' | 'flashcards' | 'vocabulary' | 'grammar' | 'materials' | 'practice' | 'analytics' | 'settings';
 
 export interface WordForm {
   formWord: string;
@@ -175,7 +175,66 @@ export interface UserSettings {
   eveningNotifyTime: string; // '20:30'
   fallbackTtsEndpoint: string;
   geminiApiKey?: string;
+  completedGrammarIds?: string[];
   updatedAt: string;
+}
+
+// Grammar Whiteboard Course (AhaBoard-style Interactive Visual Lessons)
+export type WhiteboardVisualType =
+  | 'concept_map'
+  | 'comparison'
+  | 'formula'
+  | 'sentence_diagram'
+  | 'memory_hook';
+
+export interface WhiteboardToken {
+  text: string;
+  role: 'subject' | 'verb' | 'connector' | 'highlight' | 'object' | 'normal';
+  label?: string;
+}
+
+export interface WhiteboardScene {
+  id: string;
+  sceneTitle: string;
+  durationSec: number;
+  visualType: WhiteboardVisualType;
+  narrationZh: string;
+  spokenExampleEn?: string;
+  formula?: string;
+  formulaCaption?: string;
+  comparison?: {
+    leftTitle: string;
+    leftItems: string[];
+    rightTitle: string;
+    rightItems: string[];
+  };
+  diagramTokens?: WhiteboardToken[];
+  diagramTranslationZh?: string;
+  keyPoints?: string[];
+  memoryHook?: string;
+}
+
+export interface GrammarMiniQuestion {
+  id: string;
+  stemEn: string;
+  options: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }>;
+  correctKey: 'A' | 'B' | 'C' | 'D';
+  explanationZh: string;
+}
+
+export interface GrammarChapter {
+  id: string;
+  chapterNumber: number;
+  titleZh: string;
+  titleEn: string;
+  category: string;
+  toeicFrequency: '極高頻' | '高頻' | '進階加分';
+  estimatedMinutes: number;
+  summaryZh: string;
+  memorySlogan: string;
+  scenes: WhiteboardScene[];
+  miniQuiz: GrammarMiniQuestion[];
+  isCustomAi?: boolean;
 }
 
 // Studio Classroom / Uploaded Study Materials

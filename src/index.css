@@ -87,3 +87,26 @@
 .pt-safe {
   padding-top: max(0.75rem, env(safe-area-inset-top));
 }
+
+/* AhaBoard-style subtle dot-grid whiteboard canvas & smooth scene fade */
+.whiteboard-canvas {
+  background-color: var(--bg-canvas);
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+@keyframes boardFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-board-in {
+  animation: boardFadeIn 280ms ease-out;
+}
+

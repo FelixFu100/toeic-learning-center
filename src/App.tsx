@@ -4,6 +4,7 @@ import { Layout } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
 import { FlashcardsView } from './components/FlashcardsView';
 import { VocabularyView } from './components/VocabularyView';
+import { GrammarView } from './components/GrammarView';
 import { MaterialsView } from './components/MaterialsView';
 import { PracticeView } from './components/PracticeView';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -26,6 +27,7 @@ const AppRouter: React.FC = () => {
       {activeView === 'today' && <DashboardView />}
       {activeView === 'flashcards' && <FlashcardsView />}
       {activeView === 'vocabulary' && <VocabularyView />}
+      {activeView === 'grammar' && <GrammarView />}
       {activeView === 'materials' && <MaterialsView />}
       {activeView === 'practice' && <PracticeView />}
       {activeView === 'analytics' && <AnalyticsView />}

@@ -5,16 +5,19 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Flame,
+  GraduationCap,
   HardDrive,
   Layers,
   RotateCcw,
 } from 'lucide-react';
+import { GRAMMAR_CHAPTERS } from '../data/grammarLessons';
 import { useApp } from '../context/AppContext';
 import { formatHeaderDateEn, formatHeaderDateZh, getExamCountdownDays } from '../utils/date';
 
 export const DashboardView: React.FC = () => {
   const {
     profile,
+    settings,
     metrics,
     driveConfig,
     driveSyncing,
@@ -285,6 +288,24 @@ export const DashboardView: React.FC = () => {
                   {metrics.weakCount > 0
                     ? `${metrics.weakCount} 個不熟悉單字（含今日弱點驗收）`
                     : '尚無標記為不熟悉的單字'}
+                </div>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-muted-theme" />
+          </button>
+
+          <button
+            onClick={() => setActiveView('grammar')}
+            className="w-full py-3.5 flex items-center justify-between text-left hover:opacity-85 transition-opacity cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5">
+              <div className="w-9 h-9 rounded-lg surface-elevated flex items-center justify-center text-emerald-500">
+                <GraduationCap className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="text-sm font-medium text-primary-theme">文法教學（AI 動態白板課）</div>
+                <div className="text-xs text-secondary-theme">
+                  已完成 {(settings.completedGrammarIds ?? []).length} / {GRAMMAR_CHAPTERS.length} 章 · 關係代名詞、動名詞與不定詞圖解旁白
                 </div>
               </div>
             </div>

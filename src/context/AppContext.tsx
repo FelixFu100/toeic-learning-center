@@ -230,7 +230,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view') as AppView | null;
-    if (viewParam && ['today', 'flashcards', 'vocabulary', 'materials', 'practice', 'analytics', 'settings'].includes(viewParam)) {
+    if (viewParam && ['today', 'flashcards', 'vocabulary', 'grammar', 'materials', 'practice', 'analytics', 'settings'].includes(viewParam)) {
       setActiveView(viewParam);
     }
 

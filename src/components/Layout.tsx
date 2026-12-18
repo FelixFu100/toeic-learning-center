@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Cloud,
   CloudOff,
+  GraduationCap,
   Home,
   Layers,
   Plus,
@@ -20,14 +21,16 @@ const NAV_ITEMS: Array<{
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
+  mobileBottom?: boolean;
 }> = [
-  { id: 'today', label: '今日學習', shortLabel: '今日', icon: Home },
-  { id: 'flashcards', label: '單字記憶', shortLabel: '字卡', icon: Layers },
-  { id: 'vocabulary', label: '單字庫', shortLabel: '字庫', icon: BookOpen },
-  { id: 'materials', label: '空中英語教材', shortLabel: '教材', icon: BookMarked },
-  { id: 'practice', label: '實戰測驗', shortLabel: '測驗', icon: ClipboardCheck },
-  { id: 'analytics', label: '學習分析', shortLabel: '分析', icon: BarChart3 },
-  { id: 'settings', label: '設定', shortLabel: '設定', icon: Settings },
+  { id: 'today', label: '今日學習', shortLabel: '今日', icon: Home, mobileBottom: true },
+  { id: 'flashcards', label: '單字記憶', shortLabel: '字卡', icon: Layers, mobileBottom: true },
+  { id: 'grammar', label: '文法教學', shortLabel: '文法', icon: GraduationCap, mobileBottom: true },
+  { id: 'materials', label: '空中英語教材', shortLabel: '教材', icon: BookMarked, mobileBottom: true },
+  { id: 'vocabulary', label: '單字庫', shortLabel: '字庫', icon: BookOpen, mobileBottom: true },
+  { id: 'practice', label: '實戰測驗', shortLabel: '測驗', icon: ClipboardCheck, mobileBottom: true },
+  { id: 'analytics', label: '學習分析', shortLabel: '分析', icon: BarChart3, mobileBottom: false },
+  { id: 'settings', label: '設定', shortLabel: '設定', icon: Settings, mobileBottom: false },
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -140,7 +143,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           )}
           <div className="flex items-center justify-between pt-1 opacity-75">
             <span>版本</span>
-            <span className="font-mono">v1.3.0</span>
+            <span className="font-mono">v1.4.0</span>
           </div>
         </div>
       </aside>
@@ -170,6 +173,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </span>
             )}
             <button
+              onClick={() => setActiveView('analytics')}
+              className={`p-2 rounded-lg transition-colors ${
+                activeView === 'analytics'
+                  ? 'text-emerald-500 bg-emerald-500/10'
+                  : 'text-secondary-theme hover:text-primary-theme'
+              }`}
+              aria-label="學習分析"
+            >
+              <BarChart3 className="w-5 h-5" />
+            </button>
+            <button
               onClick={() => setActiveView('settings')}
               className={`p-2 rounded-lg transition-colors ${
                 activeView === 'settings'
@@ -197,7 +211,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         aria-label="底部導覽"
       >
         <div className="max-w-xl mx-auto grid grid-cols-6 h-15">
-          {NAV_ITEMS.filter((i) => i.id !== 'settings').map((item) => {
+          {NAV_ITEMS.filter((i) => i.mobileBottom).map((item) => {
             const Icon = item.icon;
             const active = activeView === item.id;
             return (
