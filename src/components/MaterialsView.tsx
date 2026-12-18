@@ -6,6 +6,7 @@ import {
   ExternalLink,
   FolderOpen,
   ImagePlus,
+  Layers,
   Loader2,
   Plus,
   Search,
@@ -47,6 +48,7 @@ export const MaterialsView: React.FC = () => {
     saveStudyMaterial,
     deleteStudyMaterial,
     addWordToMemoryQueue,
+    startStudySession,
     setActiveView,
     showToast,
   } = useApp();
@@ -268,6 +270,35 @@ export const MaterialsView: React.FC = () => {
         ? `已一鍵匯入 ${added} 個空中英語教室重點單字到您的單字記憶！`
         : '這篇教材的重點單字皆已在您的單字記憶庫中。',
     );
+  };
+
+  const handleStudyLessonFlashcards = async (m: StudyMaterial) => {
+    if (m.keyVocabulary.length === 0) return;
+    const vocabByNorm = new Map(vocabulary.map((v) => [v.normalizedWord, v.id]));
+    const cardIds: string[] = [];
+    for (const entry of m.keyVocabulary) {
+      const norm = normalizeWord(entry.word);
+      const existingId = vocabByNorm.get(norm);
+      if (existingId) {
+        cardIds.push(existingId);
+      } else {
+        const saved = await addWordToMemoryQueue({
+          word: entry.word,
+          ipa: entry.ipa,
+          pos: entry.pos || 'n.',
+          meaningZh: entry.meaningZh,
+          exampleEn: entry.exampleEn,
+          exampleZh: entry.exampleZh,
+          category: '商務與辦公室',
+          tier: entry.word.includes(' ') ? 'collocation' : 'business_mid',
+          difficultyLevel: 720,
+        });
+        cardIds.push(saved.id);
+      }
+    }
+    if (cardIds.length > 0) {
+      startStudySession('custom', cardIds, `教材字卡：${m.title.slice(0, 22)}`);
+    }
   };
 
   const speak = (text: string) => {
@@ -505,14 +536,24 @@ export const MaterialsView: React.FC = () => {
                     二、本課重點單字與片語（{activeMaterial.keyVocabulary.length} 個）
                   </h3>
                   {activeMaterial.keyVocabulary.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleImportAllVocab(activeMaterial)}
-                      className="btn-primary-accent px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      全部一鍵加入單字記憶
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleStudyLessonFlashcards(activeMaterial)}
+                        className="btn-primary-accent px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Layers className="w-3.5 h-3.5" />
+                        直接背本課字卡 ({activeMaterial.keyVocabulary.length})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleImportAllVocab(activeMaterial)}
+                        className="surface-elevated px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-500 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        全部加入今日記憶
+                      </button>
+                    </div>
                   )}
                 </div>
 
