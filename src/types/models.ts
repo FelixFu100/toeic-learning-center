@@ -38,7 +38,7 @@ export type ReviewRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
 
 export type StudyMode = 'daily' | 'due' | 'weak' | 'favorite' | 'custom';
 
-export type AppView = 'today' | 'flashcards' | 'vocabulary' | 'practice' | 'analytics' | 'settings';
+export type AppView = 'today' | 'flashcards' | 'vocabulary' | 'materials' | 'practice' | 'analytics' | 'settings';
 
 export interface WordForm {
   formWord: string;
@@ -174,6 +174,50 @@ export interface UserSettings {
   eveningNotifyEnabled: boolean;
   eveningNotifyTime: string; // '20:30'
   fallbackTtsEndpoint: string;
+  geminiApiKey?: string;
+  updatedAt: string;
+}
+
+// Studio Classroom / Uploaded Study Materials
+export interface MaterialVocabEntry {
+  word: string;
+  ipa: string;
+  pos: string;
+  meaningZh: string;
+  exampleEn: string;
+  exampleZh: string;
+  addedToVocab?: boolean;
+}
+
+export interface MaterialPatternEntry {
+  pattern: string;
+  explanationZh: string;
+  exampleEn: string;
+  exampleZh: string;
+}
+
+export interface MaterialImageAttachment {
+  id: string;
+  name: string;
+  dataUrl: string; // compressed JPEG data URL for offline viewing & Drive JSON sync
+  uploadedAt: string;
+}
+
+export interface StudyMaterial {
+  id: string;
+  userId: string;
+  title: string; // 項目名稱 / 課文標題
+  source: '空中英語教室' | '大家說英語' | '彭蒙惠英語' | '商務文章' | '其他教材';
+  lessonDate: string; // YYYY-MM-DD
+  topicTag: string; // 主題標籤
+  images: MaterialImageAttachment[];
+  articleEn: string; // 教材英文內文
+  articleZh: string; // 繁體中文翻譯 / 摘要
+  keyVocabulary: MaterialVocabEntry[]; // 重點單字清單
+  keyPatterns: MaterialPatternEntry[]; // 重點句型與文法
+  applications: string[]; // 職場 / TOEIC / 口說實戰應用
+  notes: string; // 個人學習筆記
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -265,4 +309,5 @@ export interface BackupPayload {
   dailyAssignments: DailyAssignment[];
   reviewLogs: ReviewLog[];
   mistakes: MistakeRecord[];
+  studyMaterials?: StudyMaterial[];
 }

@@ -4,9 +4,11 @@ import { Layout } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
 import { FlashcardsView } from './components/FlashcardsView';
 import { VocabularyView } from './components/VocabularyView';
+import { MaterialsView } from './components/MaterialsView';
 import { PracticeView } from './components/PracticeView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { SettingsView } from './components/SettingsView';
+import { QuickAddWordModal } from './components/QuickAddWordModal';
 
 const AppRouter: React.FC = () => {
   const { ready, activeView } = useApp();
@@ -24,9 +26,11 @@ const AppRouter: React.FC = () => {
       {activeView === 'today' && <DashboardView />}
       {activeView === 'flashcards' && <FlashcardsView />}
       {activeView === 'vocabulary' && <VocabularyView />}
+      {activeView === 'materials' && <MaterialsView />}
       {activeView === 'practice' && <PracticeView />}
       {activeView === 'analytics' && <AnalyticsView />}
       {activeView === 'settings' && <SettingsView />}
+      <QuickAddWordModal />
     </Layout>
   );
 };

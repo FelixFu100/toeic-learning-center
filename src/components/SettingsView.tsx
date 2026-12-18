@@ -10,6 +10,7 @@ import {
   LogOut,
   Moon,
   RefreshCw,
+  Sparkles,
   Sun,
   Upload,
   Volume2,
@@ -341,6 +342,35 @@ export const SettingsView: React.FC = () => {
             {driveMsg}
           </div>
         )}
+      </section>
+
+      {/* 0.5 Optional Free Gemini AI Key for Screenshot OCR & Expert Word Enrichment */}
+      <section className="surface-card rounded-2xl p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-primary-theme flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-emerald-500" />
+            AI 智慧單字補全與空中英語截圖解析（選配免費 Gemini API Key）
+          </h2>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noreferrer"
+            className="text-xs text-emerald-500 hover:underline inline-flex items-center gap-1 shrink-0"
+          >
+            免費取得 Key
+            <ExternalLink className="w-3 h-3" />
+          </a>
+        </div>
+        <p className="text-xs text-secondary-theme leading-relaxed">
+          未填寫時，「快速新增單字」仍會透過免費線上字典與翻譯 API 自動補齊音標、詞性、中文與例句。若填入免費額度 Google AI Studio Gemini API Key，即可升級為「多益專家級補全」並解鎖 **空中英語教室截圖一鍵 AI 辨識（自動提取項目名稱、內文、單字、句型與應用）**。金鑰僅保存於您的本機與私人雲端硬碟資料庫，絕不上傳至 GitHub。
+        </p>
+        <input
+          type="password"
+          value={settings.geminiApiKey ?? ''}
+          onChange={(e) => updateSettings({ geminiApiKey: e.target.value })}
+          placeholder="貼上 Gemini API Key（AIza...，選填）"
+          className="w-full rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
+        />
       </section>
 
       {/* 1. Account & Cloud Sync (Supabase optional) */}

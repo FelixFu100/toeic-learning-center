@@ -1,12 +1,14 @@
 import React from 'react';
 import {
   BarChart3,
+  BookMarked,
   BookOpen,
   ClipboardCheck,
   Cloud,
   CloudOff,
   Home,
   Layers,
+  Plus,
   RefreshCw,
   Settings,
 } from 'lucide-react';
@@ -22,13 +24,25 @@ const NAV_ITEMS: Array<{
   { id: 'today', label: '今日學習', shortLabel: '今日', icon: Home },
   { id: 'flashcards', label: '單字記憶', shortLabel: '字卡', icon: Layers },
   { id: 'vocabulary', label: '單字庫', shortLabel: '字庫', icon: BookOpen },
+  { id: 'materials', label: '空中英語教材', shortLabel: '教材', icon: BookMarked },
   { id: 'practice', label: '實戰測驗', shortLabel: '測驗', icon: ClipboardCheck },
   { id: 'analytics', label: '學習分析', shortLabel: '分析', icon: BarChart3 },
   { id: 'settings', label: '設定', shortLabel: '設定', icon: Settings },
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { activeView, setActiveView, metrics, syncStatus, syncing, driveConfig, driveSyncing, triggerSync, toastMessage } = useApp();
+  const {
+    activeView,
+    setActiveView,
+    openQuickAdd,
+    metrics,
+    syncStatus,
+    syncing,
+    driveConfig,
+    driveSyncing,
+    triggerSync,
+    toastMessage,
+  } = useApp();
 
   const remainingNew = Math.max(0, metrics.todayNewTarget - metrics.todayNewDone);
   const isCloudConnected = syncStatus.authenticated || (driveConfig.mode !== 'none' && Boolean(driveConfig.appsScriptUrl || driveConfig.googleClientId));
@@ -61,6 +75,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             ) : (
               <CloudOff className="w-4 h-4 text-amber-500" />
             )}
+          </button>
+        </div>
+
+        <div className="px-3 pb-3">
+          <button
+            type="button"
+            onClick={() => openQuickAdd()}
+            className="w-full btn-primary-accent rounded-xl py-2.5 px-3 text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>快速新增單字／片語</span>
           </button>
         </div>
 
@@ -126,6 +151,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             TOEIC
           </button>
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => openQuickAdd()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/15 text-emerald-500 text-xs font-medium mr-1 cursor-pointer"
+              aria-label="快速新增單字"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>快加單字</span>
+            </button>
             {!syncStatus.online && (
               <span className="text-xs px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 mr-1">
                 離線
@@ -158,7 +192,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 surface-card border-t border-b-0 border-l-0 border-r-0 pb-safe"
         aria-label="底部導覽"
       >
-        <div className="max-w-xl mx-auto grid grid-cols-5 h-15">
+        <div className="max-w-xl mx-auto grid grid-cols-6 h-15">
           {NAV_ITEMS.filter((i) => i.id !== 'settings').map((item) => {
             const Icon = item.icon;
             const active = activeView === item.id;

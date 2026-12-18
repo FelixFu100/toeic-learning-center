@@ -8,6 +8,7 @@ import {
   Keyboard,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   Undo2,
   Volume2,
@@ -39,6 +40,7 @@ export const FlashcardsView: React.FC = () => {
     rateCard,
     undoRating,
     toggleFavorite,
+    openQuickAdd,
     setActiveView,
     showToast,
   } = useApp();
@@ -353,6 +355,15 @@ export const FlashcardsView: React.FC = () => {
         </button>
 
         <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => openQuickAdd()}
+            title="只輸入英文即自動補全並加入記憶"
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs bg-emerald-600/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600/25 font-medium cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>新增單字</span>
+          </button>
           {undoStack.length > 0 && (
             <button
               onClick={handleUndo}

@@ -5,6 +5,7 @@ import {
   MistakeRecord,
   PracticeQuestion,
   ReviewLog,
+  StudyMaterial,
   SyncQueueItem,
   UserProfile,
   UserSettings,
@@ -59,6 +60,7 @@ export class ToeicLearningDB extends Dexie {
   profile!: Table<UserProfile, string>;
   questions!: Table<PracticeQuestion, string>;
   mistakes!: Table<MistakeRecord, string>;
+  studyMaterials!: Table<StudyMaterial, string>;
   syncQueue!: Table<SyncQueueItem, number>;
 
   constructor(name: string = 'ToeicLearningCenterDB') {
@@ -74,6 +76,9 @@ export class ToeicLearningDB extends Dexie {
       questions: 'id, questionType, grammarPoint, vocabularyId',
       mistakes: 'id, userId, questionId, grammarPoint, resolved',
       syncQueue: '++id, entityType, entityId, createdAt',
+    });
+    this.version(2).stores({
+      studyMaterials: 'id, userId, source, lessonDate, topicTag, updatedAt',
     });
   }
 }
@@ -108,6 +113,59 @@ export async function initializeLocalDatabase(userId: string = DEFAULT_LOCAL_USE
       await db.settings.put(createDefaultSettings(userId));
     }
   });
+
+  // Seed 1 example Studio Classroom material if user has zero materials yet
+  const materialCount = await db.studyMaterials.where('userId').equals(userId).count();
+  if (materialCount === 0) {
+    const nowIso = new Date().toISOString();
+    await db.studyMaterials.put({
+      id: `sample-sc-${userId}`,
+      userId,
+      title: '範例單元 · Edge AI & Smart Devices（可自行上傳空中英語教室截圖取代）',
+      source: '空中英語教室',
+      lessonDate: '2026-12-18',
+      topicTag: '科技與工程',
+      images: [],
+      articleEn:
+        'As edge computing matures, modern hardware devices can process sensor data locally rather than relying solely on cloud servers. This shift lowers latency, protects user privacy, and reduces bandwidth costs across industrial applications.',
+      articleZh:
+        '隨著邊緣運算日趨成熟，現代硬體裝置能在本地端直接處理感測器資料，而不必完全仰賴雲端伺服器。這項轉變能降低延遲、保護使用者隱私，並減少工業應用中的頻寬成本。',
+      keyVocabulary: [
+        {
+          word: 'latency',
+          ipa: '/ˈleɪtənsi/',
+          pos: 'n.',
+          meaningZh: '延遲時間、潛伏期',
+          exampleEn: 'Edge processing dramatically lowers response latency for industrial robots.',
+          exampleZh: '邊緣運算大幅降低了工業機器人的回應延遲。',
+        },
+        {
+          word: 'bandwidth',
+          ipa: '/ˈbændwɪdθ/',
+          pos: 'n.',
+          meaningZh: '頻寬、資料傳輸容量',
+          exampleEn: 'Compressing telemetry locally saves significant network bandwidth.',
+          exampleZh: '在本地端壓縮遙測資料可節省可觀的網路頻寬。',
+        },
+      ],
+      keyPatterns: [
+        {
+          pattern: 'rather than + V-ing / N',
+          explanationZh: '「而不是…」，用於對比兩種技術方案或商務選擇，TOEIC Part 5/7 極常出現。',
+          exampleEn: 'We chose an aluminum enclosure rather than plastic to improve heat dissipation.',
+          exampleZh: '我們選用鋁合金外殼而非塑膠，以提升散熱表現。',
+        },
+      ],
+      applications: [
+        '硬體研發簡報：說明 Edge AI / 本地端推論優勢時，可直接套用 lowers latency, protects privacy, and reduces bandwidth costs。',
+        'TOEIC Part 7 科技文章：看到 shift / transition / mature 等詞常考「技術演進帶來的好處」。',
+        '日常英文 Email：用 rather than 清楚對比替代方案與建議作法。',
+      ],
+      notes: '這是一則預設範例，點擊上方「上傳新教材截圖」即可建立您自己的空中英語教室單元紀錄！',
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  }
 }
 
 export function progressPrimaryKey(userId: string, vocabularyId: string): string {

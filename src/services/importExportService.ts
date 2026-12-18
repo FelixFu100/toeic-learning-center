@@ -568,15 +568,17 @@ export function buildVocabularyExportBlob(items: VocabularyItem[], format: 'json
  * Full backup export (profile, settings, personal vocabulary, SRS progress, daily assignments, logs).
  */
 export async function exportFullBackup(userId: string): Promise<BackupPayload> {
-  const [profile, settings, personalVocabulary, progress, dailyAssignments, reviewLogs, mistakes] = await Promise.all([
-    db.profile.get(userId),
-    db.settings.get(userId),
-    db.vocabulary.filter((v) => !v.isShared).toArray(),
-    db.progress.where('userId').equals(userId).toArray(),
-    db.dailyAssignments.where('userId').equals(userId).toArray(),
-    db.reviewLogs.where('userId').equals(userId).toArray(),
-    db.mistakes.where('userId').equals(userId).toArray(),
-  ]);
+  const [profile, settings, personalVocabulary, progress, dailyAssignments, reviewLogs, mistakes, studyMaterials] =
+    await Promise.all([
+      db.profile.get(userId),
+      db.settings.get(userId),
+      db.vocabulary.filter((v) => !v.isShared).toArray(),
+      db.progress.where('userId').equals(userId).toArray(),
+      db.dailyAssignments.where('userId').equals(userId).toArray(),
+      db.reviewLogs.where('userId').equals(userId).toArray(),
+      db.mistakes.where('userId').equals(userId).toArray(),
+      db.studyMaterials.where('userId').equals(userId).toArray(),
+    ]);
 
   return {
     schemaVersion: 1,
@@ -588,6 +590,7 @@ export async function exportFullBackup(userId: string): Promise<BackupPayload> {
     dailyAssignments,
     reviewLogs,
     mistakes,
+    studyMaterials,
   };
 }
 
@@ -604,7 +607,7 @@ export async function restoreFullBackup(payload: BackupPayload, userId: string):
 
   await db.transaction(
     'rw',
-    [db.profile, db.settings, db.vocabulary, db.progress, db.dailyAssignments, db.reviewLogs, db.mistakes],
+    [db.profile, db.settings, db.vocabulary, db.progress, db.dailyAssignments, db.reviewLogs, db.mistakes, db.studyMaterials],
     async () => {
       if (payload.profile) {
         await db.profile.put({ ...payload.profile, id: userId });
@@ -640,6 +643,9 @@ export async function restoreFullBackup(payload: BackupPayload, userId: string):
       }
       if (Array.isArray(payload.mistakes) && payload.mistakes.length > 0) {
         await db.mistakes.bulkPut(payload.mistakes.map((m) => ({ ...m, userId })));
+      }
+      if (Array.isArray(payload.studyMaterials) && payload.studyMaterials.length > 0) {
+        await db.studyMaterials.bulkPut(payload.studyMaterials.map((sm) => ({ ...sm, userId })));
       }
     },
   );

@@ -6,6 +6,7 @@ import {
   Layers,
   Plus,
   Search,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -41,6 +42,7 @@ export const VocabularyView: React.FC = () => {
     toggleFavorite,
     savePersonalVocabulary,
     deletePersonalVocabulary,
+    openQuickAdd,
     startStudySession,
     showToast,
   } = useApp();
@@ -185,11 +187,19 @@ export const VocabularyView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={openAddForm}
+            onClick={() => openQuickAdd()}
             className="btn-primary-accent px-3.5 py-2 rounded-xl text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
           >
+            <Sparkles className="w-3.5 h-3.5" />
+            自動補全快加
+          </button>
+          <button
+            type="button"
+            onClick={openAddForm}
+            className="surface-elevated px-3.5 py-2 rounded-xl text-xs font-medium text-primary-theme inline-flex items-center gap-1.5 hover:border-[var(--border-strong)] cursor-pointer"
+          >
             <Plus className="w-3.5 h-3.5" />
-            新增單字
+            手動新增
           </button>
           <button
             type="button"

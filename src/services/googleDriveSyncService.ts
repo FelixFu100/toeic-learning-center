@@ -3,6 +3,7 @@ import {
   DailyAssignment,
   MistakeRecord,
   ReviewLog,
+  StudyMaterial,
   UserVocabularyProgress,
   VocabularyItem,
 } from '../types/models';
@@ -169,6 +170,16 @@ export function mergeBackupPayloads(
     }
   }
 
+  // Study materials (Studio Classroom etc.): union by id, latest updatedAt wins
+  const materialMap = new Map<string, StudyMaterial>();
+  for (const m of remote.studyMaterials ?? []) materialMap.set(m.id, { ...m, userId });
+  for (const m of local.studyMaterials ?? []) {
+    const existing = materialMap.get(m.id);
+    if (!existing || new Date(m.updatedAt).getTime() >= new Date(existing.updatedAt).getTime()) {
+      materialMap.set(m.id, { ...m, userId });
+    }
+  }
+
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
@@ -179,6 +190,7 @@ export function mergeBackupPayloads(
     dailyAssignments: Array.from(assignMap.values()),
     reviewLogs: Array.from(logMap.values()),
     mistakes: Array.from(mistakeMap.values()),
+    studyMaterials: Array.from(materialMap.values()),
   };
 }
 

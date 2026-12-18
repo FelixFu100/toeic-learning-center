@@ -6,6 +6,7 @@ import {
   PracticeQuestion,
   ReviewLog,
   ReviewRating,
+  StudyMaterial,
   StudyMode,
   UserProfile,
   UserSettings,
@@ -71,6 +72,11 @@ interface AppContextValue {
   reviewLogs: ReviewLog[];
   questions: PracticeQuestion[];
   mistakes: MistakeRecord[];
+  studyMaterials: StudyMaterial[];
+  quickAddOpen: boolean;
+  openQuickAdd: (prefillWord?: string) => void;
+  closeQuickAdd: () => void;
+  quickAddPrefill: string;
   profile: UserProfile;
   settings: UserSettings;
   metrics: DashboardMetrics;
@@ -88,7 +94,13 @@ interface AppContextValue {
   undoRating: (snapshot: UndoReviewSnapshot) => Promise<void>;
   toggleFavorite: (vocabularyId: string) => Promise<void>;
   savePersonalVocabulary: (item: Partial<VocabularyItem> & { word: string; meaningZh: string }) => Promise<VocabularyItem>;
+  addWordToMemoryQueue: (
+    item: Partial<VocabularyItem> & { word: string; meaningZh: string },
+    studyImmediately?: boolean,
+  ) => Promise<VocabularyItem>;
   deletePersonalVocabulary: (vocabularyId: string) => Promise<void>;
+  saveStudyMaterial: (material: Partial<StudyMaterial> & { title: string }) => Promise<StudyMaterial>;
+  deleteStudyMaterial: (materialId: string) => Promise<void>;
   updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   recordPracticeAnswer: (question: PracticeQuestion, selectedKey: string) => Promise<boolean>;
@@ -114,6 +126,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reviewLogs, setReviewLogs] = useState<ReviewLog[]>([]);
   const [questions, setQuestions] = useState<PracticeQuestion[]>([]);
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([]);
+  const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>([]);
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddPrefill, setQuickAddPrefill] = useState('');
   const [profile, setProfile] = useState<UserProfile>(createDefaultProfile());
   const [settings, setSettings] = useState<UserSettings>(createDefaultSettings());
 
@@ -178,15 +193,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       effProfile.currentLevelEstimate,
     );
 
-    const [allVocab, allProgress, allLogs, allQuestions, allMistakes, carryover, pendingCount] = await Promise.all([
-      db.vocabulary.toArray(),
-      db.progress.where('userId').equals(uid).toArray(),
-      db.reviewLogs.where('userId').equals(uid).toArray(),
-      db.questions.toArray(),
-      db.mistakes.where('userId').equals(uid).toArray(),
-      getCarryoverNewWordIds(uid),
-      db.syncQueue.count(),
-    ]);
+    const [allVocab, allProgress, allLogs, allQuestions, allMistakes, allMaterials, carryover, pendingCount] =
+      await Promise.all([
+        db.vocabulary.toArray(),
+        db.progress.where('userId').equals(uid).toArray(),
+        db.reviewLogs.where('userId').equals(uid).toArray(),
+        db.questions.toArray(),
+        db.mistakes.where('userId').equals(uid).toArray(),
+        db.studyMaterials.where('userId').equals(uid).toArray(),
+        getCarryoverNewWordIds(uid),
+        db.syncQueue.count(),
+      ]);
 
     setProfile(effProfile);
     setSettings(effSettings);
@@ -197,6 +214,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReviewLogs(allLogs);
     setQuestions(allQuestions);
     setMistakes(allMistakes);
+    setStudyMaterials(
+      [...allMaterials].sort((a, b) => b.lessonDate.localeCompare(a.lessonDate) || b.updatedAt.localeCompare(a.updatedAt)),
+    );
     setSyncStatus((prev) => ({ ...prev, pendingCount }));
   }, []);
 
@@ -210,7 +230,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get('view') as AppView | null;
-    if (viewParam && ['today', 'flashcards', 'vocabulary', 'practice', 'analytics', 'settings'].includes(viewParam)) {
+    if (viewParam && ['today', 'flashcards', 'vocabulary', 'materials', 'practice', 'analytics', 'settings'].includes(viewParam)) {
       setActiveView(viewParam);
     }
 
@@ -607,6 +627,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [userId, authEmail, loadUserData, scheduleDriveAutoSync],
   );
 
+  const openQuickAdd = useCallback((prefillWord: string = '') => {
+    setQuickAddPrefill(prefillWord);
+    setQuickAddOpen(true);
+  }, []);
+
+  const closeQuickAdd = useCallback(() => {
+    setQuickAddOpen(false);
+    setQuickAddPrefill('');
+  }, []);
+
+  const addWordToMemoryQueue = useCallback(
+    async (
+      item: Partial<VocabularyItem> & { word: string; meaningZh: string },
+      studyImmediately: boolean = false,
+    ): Promise<VocabularyItem> => {
+      const saved = await savePersonalVocabulary(item);
+      // Add to today's daily assignment queue so it immediately appears in Flashcards memory!
+      const todayKey = `${userId}:${getTaipeiDateString()}`;
+      const existingAssign = await db.dailyAssignments.get(todayKey);
+      if (existingAssign && !existingAssign.vocabularyIds.includes(saved.id)) {
+        const updatedAssign: DailyAssignment = {
+          ...existingAssign,
+          vocabularyIds: [saved.id, ...existingAssign.vocabularyIds],
+          targetCount: existingAssign.vocabularyIds.length + 1,
+          updatedAt: new Date().toISOString(),
+        };
+        await db.dailyAssignments.put(updatedAssign);
+      }
+      await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
+      if (studyImmediately) {
+        startStudySession('custom', [saved.id], `即時記憶：${saved.word}`);
+      }
+      return saved;
+    },
+    [savePersonalVocabulary, userId, authEmail, loadUserData, scheduleDriveAutoSync, startStudySession],
+  );
+
+  const saveStudyMaterial = useCallback(
+    async (material: Partial<StudyMaterial> & { title: string }): Promise<StudyMaterial> => {
+      const nowIso = new Date().toISOString();
+      const existing = material.id ? await db.studyMaterials.get(material.id) : undefined;
+      const saved: StudyMaterial = {
+        id: existing?.id ?? crypto.randomUUID(),
+        userId,
+        title: material.title.trim(),
+        source: material.source ?? existing?.source ?? '空中英語教室',
+        lessonDate: material.lessonDate ?? existing?.lessonDate ?? getTaipeiDateString(),
+        topicTag: (material.topicTag ?? existing?.topicTag ?? '綜合閱讀').trim(),
+        images: material.images ?? existing?.images ?? [],
+        articleEn: (material.articleEn ?? existing?.articleEn ?? '').trim(),
+        articleZh: (material.articleZh ?? existing?.articleZh ?? '').trim(),
+        keyVocabulary: material.keyVocabulary ?? existing?.keyVocabulary ?? [],
+        keyPatterns: material.keyPatterns ?? existing?.keyPatterns ?? [],
+        applications: material.applications ?? existing?.applications ?? [],
+        notes: (material.notes ?? existing?.notes ?? '').trim(),
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+      };
+      await db.studyMaterials.put(saved);
+      await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
+      return saved;
+    },
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync],
+  );
+
+  const deleteStudyMaterial = useCallback(
+    async (materialId: string) => {
+      await db.studyMaterials.delete(materialId);
+      await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
+      showToast('已刪除教材項目。');
+    },
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync, showToast],
+  );
+
   const deletePersonalVocabulary = useCallback(
     async (vocabularyId: string) => {
       const existing = await db.vocabulary.get(vocabularyId);
@@ -750,6 +847,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     reviewLogs,
     questions,
     mistakes,
+    studyMaterials,
+    quickAddOpen,
+    openQuickAdd,
+    closeQuickAdd,
+    quickAddPrefill,
     profile,
     settings,
     metrics,
@@ -766,7 +868,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     undoRating,
     toggleFavorite,
     savePersonalVocabulary,
+    addWordToMemoryQueue,
     deletePersonalVocabulary,
+    saveStudyMaterial,
+    deleteStudyMaterial,
     updateSettings,
     updateProfile,
     recordPracticeAnswer,
