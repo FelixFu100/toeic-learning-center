@@ -1,0 +1,1 @@
+if('serviceWorker' in navigator) {window.addEventListener('load', () => {navigator.serviceWorker.register('/toeic-learning-center/sw.js', { scope: '/toeic-learning-center/' })})}
