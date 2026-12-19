@@ -1,6 +1,9 @@
 import {
   BackupPayload,
   DailyAssignment,
+  GrammarAttempt,
+  GrammarMistakeEntry,
+  GrammarTopicSrs,
   MistakeRecord,
   ReviewLog,
   StudyMaterial,
@@ -180,6 +183,35 @@ export function mergeBackupPayloads(
     }
   }
 
+  // Grammar attempts: union deduplicated by id
+  const gramAttemptMap = new Map<string, GrammarAttempt>();
+  for (const a of remote.grammarAttempts ?? []) gramAttemptMap.set(a.id, { ...a, userId });
+  for (const a of local.grammarAttempts ?? []) gramAttemptMap.set(a.id, { ...a, userId });
+
+  // Grammar topic SRS: per topicId, latest updatedAt wins
+  const gramSrsMap = new Map<string, GrammarTopicSrs>();
+  for (const s of remote.grammarTopicSrs ?? []) {
+    gramSrsMap.set(s.topicId, { ...s, id: `${userId}:${s.topicId}`, userId });
+  }
+  for (const s of local.grammarTopicSrs ?? []) {
+    const existing = gramSrsMap.get(s.topicId);
+    if (!existing || new Date(s.updatedAt).getTime() >= new Date(existing.updatedAt).getTime()) {
+      gramSrsMap.set(s.topicId, { ...s, id: `${userId}:${s.topicId}`, userId });
+    }
+  }
+
+  // Grammar mistakes: per questionId, latest lastWrongAt wins
+  const gramMistakeMap = new Map<string, GrammarMistakeEntry>();
+  for (const m of remote.grammarMistakes ?? []) {
+    gramMistakeMap.set(m.questionId, { ...m, id: `${userId}:${m.questionId}`, userId });
+  }
+  for (const m of local.grammarMistakes ?? []) {
+    const existing = gramMistakeMap.get(m.questionId);
+    if (!existing || new Date(m.lastWrongAt).getTime() >= new Date(existing.lastWrongAt).getTime()) {
+      gramMistakeMap.set(m.questionId, { ...m, id: `${userId}:${m.questionId}`, userId });
+    }
+  }
+
   return {
     schemaVersion: 1,
     exportedAt: new Date().toISOString(),
@@ -191,6 +223,9 @@ export function mergeBackupPayloads(
     reviewLogs: Array.from(logMap.values()),
     mistakes: Array.from(mistakeMap.values()),
     studyMaterials: Array.from(materialMap.values()),
+    grammarAttempts: Array.from(gramAttemptMap.values()),
+    grammarTopicSrs: Array.from(gramSrsMap.values()),
+    grammarMistakes: Array.from(gramMistakeMap.values()),
   };
 }
 

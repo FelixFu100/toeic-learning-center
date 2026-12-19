@@ -286,6 +286,7 @@ Return ONLY valid JSON (no markdown fences) matching this exact schema:
   return {
     id: `custom-gram-${Date.now()}`,
     chapterNumber: nextChapterNumber,
+    priority: 3,
     titleZh: parsed.titleZh || topicQuery,
     titleEn: parsed.titleEn || topicQuery,
     category: parsed.category || 'AI 客製單元',

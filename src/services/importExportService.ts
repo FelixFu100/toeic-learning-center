@@ -568,17 +568,31 @@ export function buildVocabularyExportBlob(items: VocabularyItem[], format: 'json
  * Full backup export (profile, settings, personal vocabulary, SRS progress, daily assignments, logs).
  */
 export async function exportFullBackup(userId: string): Promise<BackupPayload> {
-  const [profile, settings, personalVocabulary, progress, dailyAssignments, reviewLogs, mistakes, studyMaterials] =
-    await Promise.all([
-      db.profile.get(userId),
-      db.settings.get(userId),
-      db.vocabulary.filter((v) => !v.isShared).toArray(),
-      db.progress.where('userId').equals(userId).toArray(),
-      db.dailyAssignments.where('userId').equals(userId).toArray(),
-      db.reviewLogs.where('userId').equals(userId).toArray(),
-      db.mistakes.where('userId').equals(userId).toArray(),
-      db.studyMaterials.where('userId').equals(userId).toArray(),
-    ]);
+  const [
+    profile,
+    settings,
+    personalVocabulary,
+    progress,
+    dailyAssignments,
+    reviewLogs,
+    mistakes,
+    studyMaterials,
+    grammarAttempts,
+    grammarTopicSrs,
+    grammarMistakes,
+  ] = await Promise.all([
+    db.profile.get(userId),
+    db.settings.get(userId),
+    db.vocabulary.filter((v) => !v.isShared).toArray(),
+    db.progress.where('userId').equals(userId).toArray(),
+    db.dailyAssignments.where('userId').equals(userId).toArray(),
+    db.reviewLogs.where('userId').equals(userId).toArray(),
+    db.mistakes.where('userId').equals(userId).toArray(),
+    db.studyMaterials.where('userId').equals(userId).toArray(),
+    db.grammarAttempts.where('userId').equals(userId).toArray(),
+    db.grammarTopicSrs.where('userId').equals(userId).toArray(),
+    db.grammarMistakes.where('userId').equals(userId).toArray(),
+  ]);
 
   return {
     schemaVersion: 1,
@@ -591,6 +605,9 @@ export async function exportFullBackup(userId: string): Promise<BackupPayload> {
     reviewLogs,
     mistakes,
     studyMaterials,
+    grammarAttempts,
+    grammarTopicSrs,
+    grammarMistakes,
   };
 }
 
@@ -607,7 +624,19 @@ export async function restoreFullBackup(payload: BackupPayload, userId: string):
 
   await db.transaction(
     'rw',
-    [db.profile, db.settings, db.vocabulary, db.progress, db.dailyAssignments, db.reviewLogs, db.mistakes, db.studyMaterials],
+    [
+      db.profile,
+      db.settings,
+      db.vocabulary,
+      db.progress,
+      db.dailyAssignments,
+      db.reviewLogs,
+      db.mistakes,
+      db.studyMaterials,
+      db.grammarAttempts,
+      db.grammarTopicSrs,
+      db.grammarMistakes,
+    ],
     async () => {
       if (payload.profile) {
         await db.profile.put({ ...payload.profile, id: userId });
@@ -646,6 +675,19 @@ export async function restoreFullBackup(payload: BackupPayload, userId: string):
       }
       if (Array.isArray(payload.studyMaterials) && payload.studyMaterials.length > 0) {
         await db.studyMaterials.bulkPut(payload.studyMaterials.map((sm) => ({ ...sm, userId })));
+      }
+      if (Array.isArray(payload.grammarAttempts) && payload.grammarAttempts.length > 0) {
+        await db.grammarAttempts.bulkPut(payload.grammarAttempts.map((a) => ({ ...a, userId })));
+      }
+      if (Array.isArray(payload.grammarTopicSrs) && payload.grammarTopicSrs.length > 0) {
+        await db.grammarTopicSrs.bulkPut(
+          payload.grammarTopicSrs.map((s) => ({ ...s, id: `${userId}:${s.topicId}`, userId })),
+        );
+      }
+      if (Array.isArray(payload.grammarMistakes) && payload.grammarMistakes.length > 0) {
+        await db.grammarMistakes.bulkPut(
+          payload.grammarMistakes.map((gm) => ({ ...gm, id: `${userId}:${gm.questionId}`, userId })),
+        );
       }
     },
   );

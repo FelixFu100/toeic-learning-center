@@ -1,6 +1,9 @@
 import Dexie, { Table } from 'dexie';
 import {
   DailyAssignment,
+  GrammarAttempt,
+  GrammarMistakeEntry,
+  GrammarTopicSrs,
   LearningSession,
   MistakeRecord,
   PracticeQuestion,
@@ -61,6 +64,9 @@ export class ToeicLearningDB extends Dexie {
   questions!: Table<PracticeQuestion, string>;
   mistakes!: Table<MistakeRecord, string>;
   studyMaterials!: Table<StudyMaterial, string>;
+  grammarAttempts!: Table<GrammarAttempt, string>;
+  grammarTopicSrs!: Table<GrammarTopicSrs, string>;
+  grammarMistakes!: Table<GrammarMistakeEntry, string>;
   syncQueue!: Table<SyncQueueItem, number>;
 
   constructor(name: string = 'ToeicLearningCenterDB') {
@@ -79,6 +85,11 @@ export class ToeicLearningDB extends Dexie {
     });
     this.version(2).stores({
       studyMaterials: 'id, userId, source, lessonDate, topicTag, updatedAt',
+    });
+    this.version(3).stores({
+      grammarAttempts: 'id, userId, questionId, topicId, taipeiDate, attemptedAt',
+      grammarTopicSrs: 'id, userId, topicId, nextReviewAt',
+      grammarMistakes: 'id, userId, questionId, topicId, resolved, isFavorite, nextReviewAt',
     });
   }
 }

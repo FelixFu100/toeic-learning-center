@@ -1,7 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   AppView,
+  ConfidenceLevel,
   DailyAssignment,
+  GrammarAttempt,
+  GrammarErrorType,
+  GrammarMistakeEntry,
+  GrammarQuestion,
+  GrammarTopicSrs,
   MistakeRecord,
   PracticeQuestion,
   ReviewLog,
@@ -33,6 +39,7 @@ import {
 } from '../services/syncService';
 import { getTaipeiDateString, normalizeWord } from '../utils/date';
 import { speechService } from '../services/speechService';
+import { computeNextGrammarSrs } from '../services/grammarAdaptiveEngine';
 import {
   DriveSyncResult,
   GoogleDriveSyncConfig,
@@ -72,6 +79,9 @@ interface AppContextValue {
   reviewLogs: ReviewLog[];
   questions: PracticeQuestion[];
   mistakes: MistakeRecord[];
+  grammarAttempts: GrammarAttempt[];
+  grammarTopicSrs: GrammarTopicSrs[];
+  grammarMistakes: GrammarMistakeEntry[];
   studyMaterials: StudyMaterial[];
   quickAddOpen: boolean;
   openQuickAdd: (prefillWord?: string) => void;
@@ -104,6 +114,19 @@ interface AppContextValue {
   updateSettings: (patch: Partial<UserSettings>) => Promise<void>;
   updateProfile: (patch: Partial<UserProfile>) => Promise<void>;
   recordPracticeAnswer: (question: PracticeQuestion, selectedKey: string) => Promise<boolean>;
+  recordGrammarAttempt: (params: {
+    question: GrammarQuestion;
+    selectedKey: 'A' | 'B' | 'C' | 'D';
+    confidence: ConfidenceLevel;
+    usedHint: boolean;
+    timeSpentMs: number;
+    mode: GrammarAttempt['mode'];
+    errorType?: GrammarErrorType;
+  }) => Promise<GrammarAttempt>;
+  updateGrammarMistakeMeta: (
+    questionId: string,
+    patch: Partial<Pick<GrammarMistakeEntry, 'errorType' | 'isFavorite' | 'resolved'>>,
+  ) => Promise<void>;
   triggerSync: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
   signUpWithEmail: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
@@ -126,6 +149,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [reviewLogs, setReviewLogs] = useState<ReviewLog[]>([]);
   const [questions, setQuestions] = useState<PracticeQuestion[]>([]);
   const [mistakes, setMistakes] = useState<MistakeRecord[]>([]);
+  const [grammarAttempts, setGrammarAttempts] = useState<GrammarAttempt[]>([]);
+  const [grammarTopicSrs, setGrammarTopicSrs] = useState<GrammarTopicSrs[]>([]);
+  const [grammarMistakes, setGrammarMistakes] = useState<GrammarMistakeEntry[]>([]);
   const [studyMaterials, setStudyMaterials] = useState<StudyMaterial[]>([]);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddPrefill, setQuickAddPrefill] = useState('');
@@ -193,17 +219,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       effProfile.currentLevelEstimate,
     );
 
-    const [allVocab, allProgress, allLogs, allQuestions, allMistakes, allMaterials, carryover, pendingCount] =
-      await Promise.all([
-        db.vocabulary.toArray(),
-        db.progress.where('userId').equals(uid).toArray(),
-        db.reviewLogs.where('userId').equals(uid).toArray(),
-        db.questions.toArray(),
-        db.mistakes.where('userId').equals(uid).toArray(),
-        db.studyMaterials.where('userId').equals(uid).toArray(),
-        getCarryoverNewWordIds(uid),
-        db.syncQueue.count(),
-      ]);
+    const [
+      allVocab,
+      allProgress,
+      allLogs,
+      allQuestions,
+      allMistakes,
+      allMaterials,
+      allGramAttempts,
+      allGramSrs,
+      allGramMistakes,
+      carryover,
+      pendingCount,
+    ] = await Promise.all([
+      db.vocabulary.toArray(),
+      db.progress.where('userId').equals(uid).toArray(),
+      db.reviewLogs.where('userId').equals(uid).toArray(),
+      db.questions.toArray(),
+      db.mistakes.where('userId').equals(uid).toArray(),
+      db.studyMaterials.where('userId').equals(uid).toArray(),
+      db.grammarAttempts.where('userId').equals(uid).toArray(),
+      db.grammarTopicSrs.where('userId').equals(uid).toArray(),
+      db.grammarMistakes.where('userId').equals(uid).toArray(),
+      getCarryoverNewWordIds(uid),
+      db.syncQueue.count(),
+    ]);
 
     setProfile(effProfile);
     setSettings(effSettings);
@@ -214,6 +254,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setReviewLogs(allLogs);
     setQuestions(allQuestions);
     setMistakes(allMistakes);
+    setGrammarAttempts(allGramAttempts);
+    setGrammarTopicSrs(allGramSrs);
+    setGrammarMistakes(allGramMistakes);
     setStudyMaterials(
       [...allMaterials].sort((a, b) => b.lessonDate.localeCompare(a.lessonDate) || b.updatedAt.localeCompare(a.updatedAt)),
     );
@@ -780,6 +823,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [userId, authEmail, loadUserData],
   );
 
+  const recordGrammarAttempt = useCallback(
+    async (params: {
+      question: GrammarQuestion;
+      selectedKey: 'A' | 'B' | 'C' | 'D';
+      confidence: ConfidenceLevel;
+      usedHint: boolean;
+      timeSpentMs: number;
+      mode: GrammarAttempt['mode'];
+      errorType?: GrammarErrorType;
+    }): Promise<GrammarAttempt> => {
+      const now = new Date();
+      const isCorrect = params.selectedKey === params.question.correctKey;
+      const defaultErrorType: GrammarErrorType =
+        params.errorType ?? params.question.likelyErrorTypes[0] ?? '語意理解錯誤';
+
+      const attempt: GrammarAttempt = {
+        id: crypto.randomUUID(),
+        userId,
+        questionId: params.question.id,
+        topicId: params.question.topicId,
+        subPoint: params.question.subPoint,
+        difficulty: params.question.difficulty,
+        selectedKey: params.selectedKey,
+        isCorrect,
+        confidence: params.confidence,
+        usedHint: params.usedHint,
+        errorType: isCorrect ? undefined : defaultErrorType,
+        timeSpentMs: Math.max(500, params.timeSpentMs),
+        mode: params.mode,
+        taipeiDate: getTaipeiDateString(now),
+        attemptedAt: now.toISOString(),
+      };
+
+      const srsKey = `${userId}:${params.question.topicId}`;
+      const existingSrs = await db.grammarTopicSrs.get(srsKey);
+      const nextSrs = computeNextGrammarSrs(existingSrs, userId, params.question.topicId, isCorrect, now);
+
+      const mistakeKey = `${userId}:${params.question.id}`;
+      const existingMistake = await db.grammarMistakes.get(mistakeKey);
+
+      await db.transaction('rw', [db.grammarAttempts, db.grammarTopicSrs, db.grammarMistakes], async () => {
+        await db.grammarAttempts.put(attempt);
+        await db.grammarTopicSrs.put(nextSrs);
+
+        if (!isCorrect) {
+          const nextReview = new Date(now.getTime() + 86400000).toISOString(); // Day 1 review
+          const mistakeRecord: GrammarMistakeEntry = {
+            id: mistakeKey,
+            userId,
+            questionId: params.question.id,
+            topicId: params.question.topicId,
+            subPoint: params.question.subPoint,
+            difficulty: params.question.difficulty,
+            lastSelectedKey: params.selectedKey,
+            errorType: defaultErrorType,
+            timesWrong: (existingMistake?.timesWrong ?? 0) + 1,
+            isFavorite: existingMistake?.isFavorite ?? false,
+            resolved: false,
+            nextReviewAt: nextReview,
+            lastWrongAt: now.toISOString(),
+          };
+          await db.grammarMistakes.put(mistakeRecord);
+        } else if (existingMistake && !existingMistake.resolved) {
+          await db.grammarMistakes.put({
+            ...existingMistake,
+            resolved: true,
+            nextReviewAt: nextSrs.nextReviewAt,
+          });
+        }
+      });
+
+      await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
+      return attempt;
+    },
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync],
+  );
+
+  const updateGrammarMistakeMeta = useCallback(
+    async (
+      questionId: string,
+      patch: Partial<Pick<GrammarMistakeEntry, 'errorType' | 'isFavorite' | 'resolved'>>,
+    ) => {
+      const mistakeKey = `${userId}:${questionId}`;
+      const existing = await db.grammarMistakes.get(mistakeKey);
+      if (!existing) return;
+      await db.grammarMistakes.put({ ...existing, ...patch });
+      await loadUserData(userId, authEmail);
+      scheduleDriveAutoSync();
+    },
+    [userId, authEmail, loadUserData, scheduleDriveAutoSync],
+  );
+
   const triggerSync = useCallback(async () => {
     const cfg = loadGoogleDriveConfig();
     if (cfg.mode !== 'none' && (cfg.appsScriptUrl || cfg.googleClientId)) {
@@ -849,6 +985,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     reviewLogs,
     questions,
     mistakes,
+    grammarAttempts,
+    grammarTopicSrs,
+    grammarMistakes,
     studyMaterials,
     quickAddOpen,
     openQuickAdd,
@@ -877,6 +1016,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateSettings,
     updateProfile,
     recordPracticeAnswer,
+    recordGrammarAttempt,
+    updateGrammarMistakeMeta,
     triggerSync,
     signInWithEmail,
     signUpWithEmail,

@@ -225,6 +225,7 @@ export interface GrammarMiniQuestion {
 export interface GrammarChapter {
   id: string;
   chapterNumber: number;
+  priority: 1 | 2 | 3;
   titleZh: string;
   titleEn: string;
   category: string;
@@ -232,9 +233,114 @@ export interface GrammarChapter {
   estimatedMinutes: number;
   summaryZh: string;
   memorySlogan: string;
+  /** Felix's historical learning context (reference only, never treated as permanent mastery) */
+  historicalBackgroundZh?: string;
+  wordFamilies?: Array<{
+    root: string;
+    forms: Array<{ word: string; pos: string; meaningZh: string; usageNote: string }>;
+  }>;
   scenes: WhiteboardScene[];
   miniQuiz: GrammarMiniQuestion[];
   isCustomAi?: boolean;
+}
+
+export type GrammarErrorType =
+  | '詞性判斷錯誤'
+  | '時態判斷錯誤'
+  | '主被動判斷錯誤'
+  | '單複數錯誤'
+  | '冠詞使用錯誤'
+  | '可數性判斷錯誤'
+  | '主詞動詞一致性錯誤'
+  | '句子結構判斷錯誤'
+  | '固定搭配錯誤'
+  | '單字不熟悉'
+  | '語意理解錯誤'
+  | '粗心或時間不足';
+
+export const GRAMMAR_ERROR_TYPES: GrammarErrorType[] = [
+  '詞性判斷錯誤',
+  '時態判斷錯誤',
+  '主被動判斷錯誤',
+  '單複數錯誤',
+  '冠詞使用錯誤',
+  '可數性判斷錯誤',
+  '主詞動詞一致性錯誤',
+  '句子結構判斷錯誤',
+  '固定搭配錯誤',
+  '單字不熟悉',
+  '語意理解錯誤',
+  '粗心或時間不足',
+];
+
+export type GrammarDifficultyTier = '基礎' | '中階' | '進階';
+export type ConfidenceLevel = 'high' | 'medium' | 'guess';
+
+export interface GrammarQuestion {
+  id: string;
+  topicId: string; // matches GrammarChapter.id
+  topicLabel: string;
+  subPoint: string; // e.g., "a number of / the number of", "be + Vpp 狀態 vs 被動"
+  isDiagnostic: boolean;
+  isVariation?: boolean;
+  difficulty: GrammarDifficultyTier; // Internal teaching tier, NOT an official ETS score
+  contextType: 'business' | 'engineering' | 'daily';
+  stemEn: string;
+  options: Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }>;
+  correctKey: 'A' | 'B' | 'C' | 'D';
+  completedSentenceEn: string;
+  translationZh: string;
+  grammarFormula: string;
+  structureAnalysisZh: string;
+  correctReasonZh: string;
+  distractorReasons: Record<'A' | 'B' | 'C' | 'D', string>;
+  nextTimeStrategyZh: string;
+  likelyErrorTypes: GrammarErrorType[];
+}
+
+export interface GrammarAttempt {
+  id: string;
+  userId: string;
+  questionId: string;
+  topicId: string;
+  subPoint: string;
+  difficulty: GrammarDifficultyTier;
+  selectedKey: 'A' | 'B' | 'C' | 'D';
+  isCorrect: boolean;
+  confidence: ConfidenceLevel;
+  usedHint: boolean;
+  errorType?: GrammarErrorType;
+  timeSpentMs: number;
+  mode: 'diagnostic' | 'adaptive_daily' | 'weak_focus' | 'mistake_review' | 'timed_exam';
+  taipeiDate: string; // YYYY-MM-DD
+  attemptedAt: string; // ISO
+}
+
+export interface GrammarTopicSrs {
+  id: string; // `${userId}:${topicId}`
+  userId: string;
+  topicId: string;
+  intervalIndex: number; // 0->1d, 1->3d, 2->7d, 3->14d, 4->30d, 5->60d
+  nextReviewAt: string; // ISO
+  lastPracticedAt: string; // ISO
+  lapseCount: number;
+  updatedAt: string;
+}
+
+export interface GrammarMistakeEntry {
+  id: string; // `${userId}:${questionId}`
+  userId: string;
+  questionId: string;
+  topicId: string;
+  subPoint: string;
+  difficulty: GrammarDifficultyTier;
+  lastSelectedKey: 'A' | 'B' | 'C' | 'D';
+  errorType: GrammarErrorType;
+  timesWrong: number;
+  isFavorite: boolean;
+  resolved: boolean;
+  nextReviewAt: string;
+  lastWrongAt: string;
 }
 
 // Studio Classroom / Uploaded Study Materials
@@ -369,4 +475,7 @@ export interface BackupPayload {
   reviewLogs: ReviewLog[];
   mistakes: MistakeRecord[];
   studyMaterials?: StudyMaterial[];
+  grammarAttempts?: GrammarAttempt[];
+  grammarTopicSrs?: GrammarTopicSrs[];
+  grammarMistakes?: GrammarMistakeEntry[];
 }
