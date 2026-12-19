@@ -175,7 +175,12 @@ export const MaterialsView: React.FC = () => {
       setAutoProcessingStep(
         `步驟 2/3：AI 正在自動閱讀 ${uploadedImages.length} 張截圖，進行分課、擷取完整文章、翻譯、單字與 TOEIC 應用…`,
       );
-      const lessons = await extractLessonsFromScreenshots(uploadedImages, apiKey, '空中英語教室');
+      const lessons = await extractLessonsFromScreenshots(
+        uploadedImages,
+        apiKey,
+        '空中英語教室',
+        (progressMsg) => setAutoProcessingStep(progressMsg),
+      );
 
       setAutoProcessingStep(
         `步驟 3/3：已辨識 ${lessons.length} 個單元！正在自動儲存教材、匯入重點單字至記憶庫並同步至 Google 雲端硬碟…`,
@@ -499,7 +504,7 @@ export const MaterialsView: React.FC = () => {
               type="password"
               value={inlineKeyInput}
               onChange={(e) => setInlineKeyInput(e.target.value)}
-              placeholder="貼上 Gemini API Key（AIza...），設定一次自動同步至三台裝置"
+              placeholder="貼上 Gemini API Key（AQ.... 或 AIza...），設定一次自動同步至三台裝置"
               className="flex-1 rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
             />
             <button

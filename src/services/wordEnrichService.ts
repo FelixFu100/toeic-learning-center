@@ -7,6 +7,7 @@ import {
   WordForm,
 } from '../types/models';
 import { normalizeWord } from '../utils/date';
+import { callGeminiGenerateContent } from './geminiClient';
 
 export interface EnrichedWordDraft {
   word: string;
@@ -110,29 +111,12 @@ Return ONLY a valid JSON object (no markdown fences) with this exact schema:
   "difficultyLevel": 720
 }`;
 
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      }),
-    },
-  );
-
-  if (!resp.ok) {
-    throw new Error(`Gemini API 呼叫失敗 (HTTP ${resp.status})，將自動切換為免費字典補全。`);
-  }
-
-  const data = (await resp.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  const rawText = await callGeminiGenerateContent({
+    apiKey,
+    parts: [{ text: prompt }],
+    temperature: 0.2,
+    responseMimeType: 'application/json',
+  });
   const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
   const parsed = JSON.parse(cleaned) as Partial<EnrichedWordDraft>;
 

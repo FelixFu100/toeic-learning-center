@@ -24,6 +24,7 @@ import { exportFullBackup, restoreFullBackup } from '../services/importExportSer
 import { getExamCountdownDays, getTaipeiDateString } from '../utils/date';
 import { BackupPayload } from '../types/models';
 import { isSupabaseConfigured } from '../services/supabaseClient';
+import { testGeminiApiKey } from '../services/geminiClient';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -51,6 +52,11 @@ export const SettingsView: React.FC = () => {
     driveConfig.mode === 'oauth' ? 'oauth' : 'apps_script',
   );
   const [driveMsg, setDriveMsg] = useState<string | null>(null);
+  const [geminiTestState, setGeminiTestState] = useState<{
+    testing: boolean;
+    ok?: boolean;
+    message?: string;
+  }>({ testing: false });
 
   const [voices, setVoices] = useState<AvailableEnglishVoice[]>([]);
   const [speechTestErr, setSpeechTestErr] = useState<string | null>(null);
@@ -148,6 +154,13 @@ export const SettingsView: React.FC = () => {
     if (res.ok) {
       showToast(res.message);
     }
+  };
+
+  const handleTestGeminiKey = async () => {
+    setGeminiTestState({ testing: true });
+    const res = await testGeminiApiKey(settings.geminiApiKey ?? '');
+    setGeminiTestState({ testing: false, ok: res.ok, message: res.message });
+    if (res.ok) showToast(res.message);
   };
 
   const handleCopyAppsScript = async () => {
@@ -364,13 +377,37 @@ export const SettingsView: React.FC = () => {
         <p className="text-xs text-secondary-theme leading-relaxed">
           未填寫時，「快速新增單字」仍會透過免費線上字典與翻譯 API 自動補齊音標、詞性、中文與例句。若填入免費額度 Google AI Studio Gemini API Key，即可升級為「多益專家級補全」並解鎖 **空中英語教室截圖一鍵 AI 辨識（自動提取項目名稱、內文、單字、句型與應用）**。金鑰僅保存於您的本機與私人雲端硬碟資料庫，絕不上傳至 GitHub。
         </p>
-        <input
-          type="password"
-          value={settings.geminiApiKey ?? ''}
-          onChange={(e) => updateSettings({ geminiApiKey: e.target.value })}
-          placeholder="貼上 Gemini API Key（AIza...，選填）"
-          className="w-full rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
-        />
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="password"
+            value={settings.geminiApiKey ?? ''}
+            onChange={(e) => {
+              updateSettings({ geminiApiKey: e.target.value.trim() });
+              setGeminiTestState({ testing: false });
+            }}
+            placeholder="貼上 Gemini API Key（AQ.... 或 AIza...，選填）"
+            className="flex-1 rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
+          />
+          <button
+            type="button"
+            onClick={handleTestGeminiKey}
+            disabled={geminiTestState.testing || !settings.geminiApiKey?.trim()}
+            className="surface-elevated px-3.5 py-2 rounded-xl text-xs font-medium text-emerald-500 hover:border-emerald-500/40 disabled:opacity-40 cursor-pointer whitespace-nowrap"
+          >
+            {geminiTestState.testing ? '測試中…' : '測試 Gemini Key'}
+          </button>
+        </div>
+        {geminiTestState.message && (
+          <div
+            className={`rounded-xl p-3 text-xs leading-relaxed border ${
+              geminiTestState.ok
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
+                : 'bg-amber-500/10 border-amber-500/30 text-amber-500'
+            }`}
+          >
+            {geminiTestState.message}
+          </div>
+        )}
       </section>
 
       {/* 1. Account & Cloud Sync (Supabase optional) */}

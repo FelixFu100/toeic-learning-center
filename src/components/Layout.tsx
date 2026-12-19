@@ -143,7 +143,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           )}
           <div className="flex items-center justify-between pt-1 opacity-75">
             <span>版本</span>
-            <span className="font-mono">v1.5.0</span>
+            <span className="font-mono">v1.5.1</span>
           </div>
         </div>
       </aside>

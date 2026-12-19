@@ -1,5 +1,6 @@
 import { GrammarChapter, WhiteboardScene } from '../types/models';
 import { speechService } from './speechService';
+import { callGeminiGenerateContent } from './geminiClient';
 
 let activeRunId = 0;
 
@@ -148,26 +149,12 @@ Respond in concise, structured Traditional Chinese (繁體中文):
 3. A 1-line "記憶口訣" at the end.
 Keep the response crisp and readable within 220–320 Chinese characters.`;
 
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.35 },
-      }),
-    },
-  );
-
-  if (!resp.ok) {
-    throw new Error(`AI 家教暫時無法回應 (HTTP ${resp.status})，請稍後再試。`);
-  }
-
-  const data = (await resp.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '抱歉，我暫時無法生成回覆，請換個方式提問。';
+  const replyText = await callGeminiGenerateContent({
+    apiKey: geminiApiKey,
+    parts: [{ text: prompt }],
+    temperature: 0.35,
+  });
+  return replyText.trim() || '抱歉，我暫時無法生成回覆，請換個方式提問。';
 }
 
 /**
@@ -257,29 +244,12 @@ Return ONLY valid JSON (no markdown fences) matching this exact schema:
   ]
 }`;
 
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.3,
-          responseMimeType: 'application/json',
-        },
-      }),
-    },
-  );
-
-  if (!resp.ok) {
-    throw new Error(`AI 生成白板課程失敗 (HTTP ${resp.status})`);
-  }
-
-  const data = (await resp.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const raw = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+  const raw = await callGeminiGenerateContent({
+    apiKey: geminiApiKey,
+    parts: [{ text: prompt }],
+    temperature: 0.3,
+    responseMimeType: 'application/json',
+  });
   const cleaned = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
   const parsed = JSON.parse(cleaned) as Partial<GrammarChapter>;
 

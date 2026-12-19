@@ -5,6 +5,7 @@ import {
   StudyMaterial,
 } from '../types/models';
 import { getTaipeiDateString } from '../utils/date';
+import { callGeminiGenerateContent } from './geminiClient';
 
 export interface ExtractedMaterialDraft {
   title: string;
@@ -80,25 +81,14 @@ function sanitizeSource(raw?: string, fallback: StudyMaterial['source'] = '空�
   return fallback;
 }
 
-/**
- * Sends 1 or multiple uploaded screenshots to Gemini 2.5 Flash Vision.
- * Automatically detects if the screenshots belong to 1 lesson or multiple separate units,
- * splits them cleanly, and extracts Title, Topic Category, Full English Article + Traditional Chinese
- * Translation, Key Vocabulary with IPA/POS/Examples, Grammar Patterns, and Practical TOEIC/Workplace Applications.
- */
-export async function extractLessonsFromScreenshots(
-  images: MaterialImageAttachment[],
+async function extractChunkFromScreenshots(
+  chunkImages: MaterialImageAttachment[],
+  globalOffset: number,
   geminiApiKey: string,
-  defaultSource: StudyMaterial['source'] = '空中英語教室',
+  defaultSource: StudyMaterial['source'],
+  today: string,
 ): Promise<ExtractedMaterialDraft[]> {
-  if (!geminiApiKey.trim()) {
-    throw new Error('請先填入免費 Gemini API Key 即可啟用上傳後全自動解析。');
-  }
-  if (images.length === 0) {
-    throw new Error('沒有可解析的截圖檔案。');
-  }
-
-  const imageParts = images.map((img) => {
+  const imageParts = chunkImages.map((img) => {
     const [header, base64] = img.dataUrl.split(',');
     const mimeMatch = header.match(/data:([^;]+);/);
     return {
@@ -109,10 +99,9 @@ export async function extractLessonsFromScreenshots(
     };
   });
 
-  const today = getTaipeiDateString();
   const prompt = `You are an expert English educator helping a Taiwanese Hardware R&D Engineer preparing for TOEIC 800+ study English magazine screenshots (such as Studio Classroom / English Digest / Let's Talk in English / Advanced).
 
-You are given ${images.length} image(s) indexed 0 to ${images.length - 1} in order.
+You are given ${chunkImages.length} image(s) indexed 0 to ${chunkImages.length - 1} in order.
 Analyze ALL images carefully:
 - If the images belong to multiple distinct Units / Lessons (e.g., Unit 5 on images 0-1, Unit 6 on images 2-3), split them into separate lesson objects in the "lessons" array and set "imageIndices" to the matching 0-based indices for each lesson.
 - If all images belong to the same single lesson, return 1 lesson object with all indices.
@@ -160,55 +149,40 @@ Return ONLY valid JSON (no markdown fences) matching this exact schema:
   ]
 }`;
 
-  const resp = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiApiKey.trim())}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: prompt }, ...imageParts],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.2,
-          responseMimeType: 'application/json',
-        },
-      }),
-    },
-  );
+  const rawText = await callGeminiGenerateContent({
+    apiKey: geminiApiKey,
+    parts: [{ text: prompt }, ...imageParts],
+    temperature: 0.2,
+    responseMimeType: 'application/json',
+  });
 
-  if (!resp.ok) {
-    const errText = await resp.text().catch(() => '');
-    throw new Error(`Gemini 自動解析失敗 (HTTP ${resp.status})：${errText.slice(0, 160)}`);
-  }
-
-  const data = (await resp.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
   const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  const parsed = JSON.parse(cleaned) as { lessons?: Partial<ExtractedMaterialDraft>[] } | Partial<ExtractedMaterialDraft>;
+  const parsed = JSON.parse(cleaned) as
+    | { lessons?: Partial<ExtractedMaterialDraft>[] }
+    | Partial<ExtractedMaterialDraft>;
 
   const rawLessons = Array.isArray((parsed as { lessons?: unknown }).lessons)
-    ? ((parsed as { lessons: Partial<ExtractedMaterialDraft>[] }).lessons)
+    ? (parsed as { lessons: Partial<ExtractedMaterialDraft>[] }).lessons
     : [parsed as Partial<ExtractedMaterialDraft>];
 
   return rawLessons.map((item, idx) => {
-    const validIndices = Array.isArray(item.imageIndices)
-      ? item.imageIndices.filter((n) => typeof n === 'number' && n >= 0 && n < images.length)
-      : images.map((_, i) => i);
+    const validLocalIndices = Array.isArray(item.imageIndices)
+      ? item.imageIndices.filter((n) => typeof n === 'number' && n >= 0 && n < chunkImages.length)
+      : chunkImages.map((_, i) => i);
+
+    const mappedGlobalIndices = (
+      validLocalIndices.length > 0 ? validLocalIndices : chunkImages.map((_, i) => i)
+    ).map((n) => n + globalOffset);
 
     return {
-      title: item.title?.trim() || `${defaultSource} 單元 ${idx + 1} (${today})`,
+      title: item.title?.trim() || `${defaultSource} 單元 ${globalOffset + idx + 1} (${today})`,
       source: sanitizeSource(item.source, defaultSource),
       lessonDate:
         typeof item.lessonDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.lessonDate)
           ? item.lessonDate
           : today,
       topicTag: item.topicTag?.trim() || '綜合閱讀',
-      imageIndices: validIndices.length > 0 ? validIndices : images.map((_, i) => i),
+      imageIndices: mappedGlobalIndices,
       articleEn: item.articleEn?.trim() ?? '',
       articleZh: item.articleZh?.trim() ?? '',
       keyVocabulary: Array.isArray(item.keyVocabulary) ? item.keyVocabulary : [],
@@ -216,4 +190,82 @@ Return ONLY valid JSON (no markdown fences) matching this exact schema:
       applications: Array.isArray(item.applications) ? item.applications : [],
     };
   });
+}
+
+/**
+ * Sends 1 or multiple uploaded screenshots to Gemini 2.5 Flash Vision.
+ * Automatically batches large uploads (4 images per batch) so 10+ page magazine sets
+ * parse reliably without exceeding token/payload limits, then merges continuing units.
+ */
+export async function extractLessonsFromScreenshots(
+  images: MaterialImageAttachment[],
+  geminiApiKey: string,
+  defaultSource: StudyMaterial['source'] = '空中英語教室',
+  onProgress?: (statusText: string) => void,
+): Promise<ExtractedMaterialDraft[]> {
+  if (!geminiApiKey.trim()) {
+    throw new Error('請先填入免費 Gemini API Key 即可啟用上傳後全自動解析。');
+  }
+  if (images.length === 0) {
+    throw new Error('沒有可解析的截圖檔案。');
+  }
+
+  const today = getTaipeiDateString();
+  const CHUNK_SIZE = 4;
+  const totalBatches = Math.ceil(images.length / CHUNK_SIZE);
+  const allLessons: ExtractedMaterialDraft[] = [];
+
+  for (let batchIdx = 0; batchIdx < totalBatches; batchIdx += 1) {
+    const start = batchIdx * CHUNK_SIZE;
+    const end = Math.min(images.length, start + CHUNK_SIZE);
+    const chunk = images.slice(start, end);
+
+    if (totalBatches > 1) {
+      onProgress?.(
+        `步驟 2/3：AI 正在分批解析第 ${batchIdx + 1}/${totalBatches} 批截圖（第 ${start + 1}–${end} 張，共 ${images.length} 張）…`,
+      );
+    } else {
+      onProgress?.(
+        `步驟 2/3：AI 正在自動閱讀 ${images.length} 張截圖，進行分課、擷取文章、單字與 TOEIC 應用…`,
+      );
+    }
+
+    const batchLessons = await extractChunkFromScreenshots(
+      chunk,
+      start,
+      geminiApiKey,
+      defaultSource,
+      today,
+    );
+
+    for (const lesson of batchLessons) {
+      const prev = allLessons[allLessons.length - 1];
+      if (
+        prev &&
+        prev.title.trim().toLowerCase() === lesson.title.trim().toLowerCase()
+      ) {
+        // Merge continuation of the same unit across chunk boundaries
+        prev.imageIndices = Array.from(new Set([...prev.imageIndices, ...lesson.imageIndices]));
+        if (lesson.articleEn) {
+          prev.articleEn = prev.articleEn ? `${prev.articleEn}\n\n${lesson.articleEn}` : lesson.articleEn;
+        }
+        if (lesson.articleZh) {
+          prev.articleZh = prev.articleZh ? `${prev.articleZh}\n\n${lesson.articleZh}` : lesson.articleZh;
+        }
+        const existingVocab = new Set(prev.keyVocabulary.map((v) => v.word.toLowerCase()));
+        for (const v of lesson.keyVocabulary) {
+          if (!existingVocab.has(v.word.toLowerCase())) {
+            prev.keyVocabulary.push(v);
+            existingVocab.add(v.word.toLowerCase());
+          }
+        }
+        prev.keyPatterns = [...prev.keyPatterns, ...lesson.keyPatterns];
+        prev.applications = Array.from(new Set([...prev.applications, ...lesson.applications]));
+      } else {
+        allLessons.push(lesson);
+      }
+    }
+  }
+
+  return allLessons;
 }
