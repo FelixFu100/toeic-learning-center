@@ -16,6 +16,9 @@ export interface GeminiGenerateOptions {
 
 type EndpointKind = 'generativelanguage' | 'aiplatform';
 
+const DEFAULT_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+let activeModelName = DEFAULT_GEMINI_MODELS[0];
+
 // Cache which endpoint succeeded for a given key prefix during this session
 const preferredEndpointByKey = new Map<string, EndpointKind>();
 
@@ -82,7 +85,9 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
     throw new Error('請先填入 Google AI Studio Gemini API Key。');
   }
 
-  const model = options.model ?? 'gemini-2.5-flash';
+  const modelCandidates = options.model
+    ? [options.model]
+    : Array.from(new Set([activeModelName, ...DEFAULT_GEMINI_MODELS]));
   const generationConfig: Record<string, unknown> = {
     temperature: options.temperature ?? 0.2,
   };
@@ -90,9 +95,29 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
     generationConfig.responseMimeType = options.responseMimeType;
   }
 
+  let model = modelCandidates[0];
   const primaryKind: EndpointKind = preferredEndpointByKey.get(apiKey) ?? 'generativelanguage';
   let resp = await sendGeminiRequest(primaryKind, model, apiKey, options.parts, generationConfig);
   let usedKind: EndpointKind = primaryKind;
+
+  // If the first model returns 404 (deprecated/unavailable for this user), try the next model candidate
+  if (resp.status === 404 && modelCandidates.length > 1) {
+    for (let i = 1; i < modelCandidates.length; i += 1) {
+      const nextModel = modelCandidates[i];
+      const retryResp = await sendGeminiRequest(
+        primaryKind,
+        nextModel,
+        apiKey,
+        options.parts,
+        generationConfig,
+      );
+      if (retryResp.ok || retryResp.status !== 404) {
+        model = nextModel;
+        resp = retryResp;
+        break;
+      }
+    }
+  }
 
   // If an AQ. key gets HTTP 400/401/403 on generativelanguage, automatically try Vertex AI Express Mode endpoint
   if (!resp.ok && apiKey.startsWith('AQ.') && primaryKind === 'generativelanguage') {
@@ -144,6 +169,7 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
   }
 
   preferredEndpointByKey.set(apiKey, usedKind);
+  activeModelName = model;
 
   const data = (await resp.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
@@ -175,7 +201,7 @@ export async function testGeminiApiKey(
           : 'Google AI Studio';
       return {
         ok: true,
-        message: `連線成功！已透過 ${endpointLabel} 驗證金鑰（${maskKeyInfo(apiKey)}，gemini-2.5-flash 運作正常）。`,
+        message: `連線成功！已透過 ${endpointLabel} 驗證金鑰（${maskKeyInfo(apiKey)}，模型 ${activeModelName} 運作正常）。`,
       };
     }
     return { ok: false, message: '連線有回應但未取得文字，請稍後再試。' };
