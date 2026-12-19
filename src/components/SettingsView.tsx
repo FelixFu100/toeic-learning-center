@@ -6,6 +6,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   HardDrive,
   LogOut,
   Moon,
@@ -24,7 +26,7 @@ import { exportFullBackup, restoreFullBackup } from '../services/importExportSer
 import { getExamCountdownDays, getTaipeiDateString } from '../utils/date';
 import { BackupPayload } from '../types/models';
 import { isSupabaseConfigured } from '../services/supabaseClient';
-import { testGeminiApiKey } from '../services/geminiClient';
+import { sanitizeGeminiApiKey, testGeminiApiKey } from '../services/geminiClient';
 
 export const SettingsView: React.FC = () => {
   const {
@@ -52,6 +54,7 @@ export const SettingsView: React.FC = () => {
     driveConfig.mode === 'oauth' ? 'oauth' : 'apps_script',
   );
   const [driveMsg, setDriveMsg] = useState<string | null>(null);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [geminiTestState, setGeminiTestState] = useState<{
     testing: boolean;
     ok?: boolean;
@@ -378,16 +381,27 @@ export const SettingsView: React.FC = () => {
           未填寫時，「快速新增單字」仍會透過免費線上字典與翻譯 API 自動補齊音標、詞性、中文與例句。若填入免費額度 Google AI Studio Gemini API Key，即可升級為「多益專家級補全」並解鎖 **空中英語教室截圖一鍵 AI 辨識（自動提取項目名稱、內文、單字、句型與應用）**。金鑰僅保存於您的本機與私人雲端硬碟資料庫，絕不上傳至 GitHub。
         </p>
         <div className="flex flex-col sm:flex-row gap-2">
-          <input
-            type="password"
-            value={settings.geminiApiKey ?? ''}
-            onChange={(e) => {
-              updateSettings({ geminiApiKey: e.target.value.trim() });
-              setGeminiTestState({ testing: false });
-            }}
-            placeholder="貼上 Gemini API Key（AQ.... 或 AIza...，選填）"
-            className="flex-1 rounded-xl surface-elevated px-3 py-2 text-xs font-mono text-primary-theme"
-          />
+          <div className="relative flex-1">
+            <input
+              type={showGeminiKey ? 'text' : 'password'}
+              value={settings.geminiApiKey ?? ''}
+              onChange={(e) => {
+                updateSettings({ geminiApiKey: sanitizeGeminiApiKey(e.target.value) });
+                setGeminiTestState({ testing: false });
+              }}
+              placeholder="貼上 Gemini API Key（AQ.... 或 AIza...，選填）"
+              className="w-full rounded-xl surface-elevated pl-3 pr-9 py-2 text-xs font-mono text-primary-theme"
+            />
+            <button
+              type="button"
+              onClick={() => setShowGeminiKey((v) => !v)}
+              title={showGeminiKey ? '隱藏金鑰' : '顯示金鑰'}
+              aria-label={showGeminiKey ? '隱藏金鑰' : '顯示金鑰'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-secondary-theme hover:text-primary-theme cursor-pointer"
+            >
+              {showGeminiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </button>
+          </div>
           <button
             type="button"
             onClick={handleTestGeminiKey}
@@ -399,7 +413,7 @@ export const SettingsView: React.FC = () => {
         </div>
         {geminiTestState.message && (
           <div
-            className={`rounded-xl p-3 text-xs leading-relaxed border ${
+            className={`rounded-xl p-3 text-xs leading-relaxed whitespace-pre-line border ${
               geminiTestState.ok
                 ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-500'
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-500'

@@ -14,14 +14,67 @@ export interface GeminiGenerateOptions {
   responseMimeType?: 'application/json' | 'text/plain';
 }
 
+type EndpointKind = 'generativelanguage' | 'aiplatform';
+
+// Cache which endpoint succeeded for a given key prefix during this session
+const preferredEndpointByKey = new Map<string, EndpointKind>();
+
+/**
+ * Cleans pasted API keys: strips whitespace/quotes and even auto-extracts
+ * `AQ....` or `AIza...` if the user accidentally pasted the whole "Copy cURL quickstart" snippet.
+ */
 export function sanitizeGeminiApiKey(rawKey: string): string {
-  return rawKey.trim().replace(/\s+/g, '');
+  const trimmed = rawKey.trim();
+  if (!trimmed) return '';
+
+  // Auto-extract key if user pasted a full cURL command or key="value"
+  const aqMatch = trimmed.match(/AQ\.[A-Za-z0-9._-]+/);
+  if (aqMatch) return aqMatch[0];
+
+  const aizaMatch = trimmed.match(/AIza[A-Za-z0-9_-]{20,}/);
+  if (aizaMatch) return aizaMatch[0];
+
+  return trimmed.replace(/^["'`]+|["'`]+$/g, '').replace(/\s+/g, '');
+}
+
+function buildEndpointUrl(kind: EndpointKind, model: string): string {
+  if (kind === 'aiplatform') {
+    return `https://aiplatform.googleapis.com/v1/publishers/google/models/${model}:generateContent`;
+  }
+  return `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+}
+
+function maskKeyInfo(apiKey: string): string {
+  const prefix = apiKey.slice(0, 6);
+  const suffix = apiKey.length > 10 ? apiKey.slice(-4) : '';
+  return `開頭 ${prefix}…${suffix}（共 ${apiKey.length} 字元）`;
+}
+
+async function sendGeminiRequest(
+  kind: EndpointKind,
+  model: string,
+  apiKey: string,
+  parts: GeminiPart[],
+  generationConfig: Record<string, unknown>,
+): Promise<Response> {
+  const endpoint = buildEndpointUrl(kind, model);
+  return fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      contents: [{ parts }],
+      generationConfig,
+    }),
+  });
 }
 
 /**
  * Calls Google Gemini REST API using the `x-goog-api-key` header.
- * This natively supports BOTH modern Google AI Studio authorization keys (`AQ....`)
- * and legacy standard API keys (`AIza...`).
+ * Supports BOTH standard Google AI Studio keys (`AIza...` / `AQ....` on generativelanguage.googleapis.com)
+ * and Vertex AI Express Mode `AQ.` keys (automatic fallback to aiplatform.googleapis.com).
  */
 export async function callGeminiGenerateContent(options: GeminiGenerateOptions): Promise<string> {
   const apiKey = sanitizeGeminiApiKey(options.apiKey);
@@ -30,8 +83,6 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
   }
 
   const model = options.model ?? 'gemini-2.5-flash';
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-
   const generationConfig: Record<string, unknown> = {
     temperature: options.temperature ?? 0.2,
   };
@@ -39,17 +90,36 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
     generationConfig.responseMimeType = options.responseMimeType;
   }
 
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ parts: options.parts }],
-      generationConfig,
-    }),
-  });
+  const primaryKind: EndpointKind = preferredEndpointByKey.get(apiKey) ?? 'generativelanguage';
+  let resp = await sendGeminiRequest(primaryKind, model, apiKey, options.parts, generationConfig);
+  let usedKind: EndpointKind = primaryKind;
+
+  // If an AQ. key gets HTTP 400/401/403 on generativelanguage, automatically try Vertex AI Express Mode endpoint
+  if (!resp.ok && apiKey.startsWith('AQ.') && primaryKind === 'generativelanguage') {
+    const firstErrClone = await resp.clone().text().catch(() => '');
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      const fallbackResp = await sendGeminiRequest(
+        'aiplatform',
+        model,
+        apiKey,
+        options.parts,
+        generationConfig,
+      );
+      if (fallbackResp.ok) {
+        resp = fallbackResp;
+        usedKind = 'aiplatform';
+      } else {
+        // Keep the more informative error message
+        const fallbackErr = await fallbackResp.text().catch(() => '');
+        throw new Error(
+          `Gemini API Key 驗證失敗（${maskKeyInfo(apiKey)}）。\n` +
+            `• AI Studio 端點回傳 HTTP ${resp.status}：${firstErrClone.slice(0, 140)}\n` +
+            `• Vertex AI 端點回傳 HTTP ${fallbackResp.status}：${fallbackErr.slice(0, 140)}\n` +
+            `建議：請點輸入框右側「眼睛圖示」確認貼上的金鑰與 AI Studio 一致，或在 AI Studio 點「Create API key」重新建立一組。`,
+        );
+      }
+    }
+  }
 
   if (!resp.ok) {
     const errText = await resp.text().catch(() => '');
@@ -57,12 +127,12 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
 
     if (resp.status === 400 && /API key not valid/i.test(errText)) {
       throw new Error(
-        'Gemini API Key 驗證失敗 (HTTP 400)：請確認已點擊 AI Studio 的「Copy key」完整複製整組金鑰（開頭為 AQ. 或 AIza），且未漏字。',
+        `Gemini API Key 驗證失敗 (HTTP 400，${maskKeyInfo(apiKey)})：Google 回報此金鑰無效或已被刪除。請點輸入框右側眼睛圖示檢查內容，或於 AI Studio 重新建立一組 Key。`,
       );
     }
     if (resp.status === 401) {
       throw new Error(
-        'Gemini 金鑰尚未生效或權限不足 (HTTP 401)：剛建立的 AQ. 金鑰可能需要等待約 1 分鐘才會啟用，請稍後再試一次。',
+        `Gemini 金鑰尚未生效或權限不足 (HTTP 401，${maskKeyInfo(apiKey)})：剛建立的 AQ. 金鑰可能需要等待約 1 分鐘才會啟用，請稍後再試一次。`,
       );
     }
     if (resp.status === 429) {
@@ -72,6 +142,8 @@ export async function callGeminiGenerateContent(options: GeminiGenerateOptions):
     }
     throw new Error(`Gemini API 呼叫失敗 (HTTP ${resp.status})：${shortErr}`);
   }
+
+  preferredEndpointByKey.set(apiKey, usedKind);
 
   const data = (await resp.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
@@ -97,9 +169,13 @@ export async function testGeminiApiKey(
       temperature: 0,
     });
     if (reply.trim()) {
+      const endpointLabel =
+        preferredEndpointByKey.get(apiKey) === 'aiplatform'
+          ? 'Vertex AI Express Mode'
+          : 'Google AI Studio';
       return {
         ok: true,
-        message: `連線成功！已驗證 ${apiKey.startsWith('AQ.') ? 'AQ. 授權金鑰' : 'Gemini API Key'}（gemini-2.5-flash 運作正常）。`,
+        message: `連線成功！已透過 ${endpointLabel} 驗證金鑰（${maskKeyInfo(apiKey)}，gemini-2.5-flash 運作正常）。`,
       };
     }
     return { ok: false, message: '連線有回應但未取得文字，請稍後再試。' };
